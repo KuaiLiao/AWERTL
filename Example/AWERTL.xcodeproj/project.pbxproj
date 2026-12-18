@@ -356,12 +356,10 @@
 			inputPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-AWERTL_Example/Pods-AWERTL_Example-frameworks.sh",
 				"${BUILT_PRODUCTS_DIR}/AWERTL/AWERTL.framework",
-				"${BUILT_PRODUCTS_DIR}/RSSwizzle/RSSwizzle.framework",
 			);
 			name = "[CP] Embed Pods Frameworks";
 			outputPaths = (
 				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/AWERTL.framework",
-				"${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/RSSwizzle.framework",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;

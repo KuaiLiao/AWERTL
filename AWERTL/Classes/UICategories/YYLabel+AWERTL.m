@@ -6,10 +6,7 @@
 //
 
 #import "YYLabel+AWERTL.h"
-#import "RSSwizzle.h"
-#import "AWERTLDefinitions.h"
-#import "AWERTLManager.h"
-#import "NSObject+AWERTLReloadBlock.h"
+#import "AWERTLSwizzle.h"
 #import "AWERTLInternal.h"
 
 @implementation AWERTLYYTextAdaption
@@ -17,18 +14,22 @@
 // Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
-    Class class = NSClassFromString(@"YYLabel");
-    if (!class) {
-        return;
-    }
-    RSSwizzleInstanceMethod(class, NSSelectorFromString(@"setTextAlignment:"), RSSWReturnType(void), RSSWArguments(NSTextAlignment textAlignment), RSSWReplacement({
-        @weakify(self);
-        [self awertl_addReloadBlockForKey:@"awertl.yyAlignment" andExecuteIt:^{
-            @strongify(self);
-            if (!self) return;
-            RSSWCallOriginal(AWERTLTextAlignment(textAlignment, AWERTLShouldAdapt(self)));
-        }];
-    }), 0, NULL);
+    Class cls = NSClassFromString(@"YYLabel");
+    if (![cls isSubclassOfClass:UIView.class] || [cls isSubclassOfClass:UILabel.class]) return;
+    SEL selector = @selector(setTextAlignment:);
+    typedef void (*Setter)(id, SEL, NSTextAlignment);
+    AWERTLSwizzle(cls, selector, class_getInstanceMethod(UILabel.class, selector), ^id(AWERTLOriginalIMP original) {
+        return ^(UIView *view, NSTextAlignment alignment) {
+            void (^apply)(UIView *, BOOL) = ^(UIView *receiver, BOOL rtl) {
+                ((Setter)original())(receiver, selector, AWERTLTextAlignment(alignment, rtl));
+            };
+            if (!objc_getAssociatedObject(view, @selector(awertl_applyTextDirection:))) {
+                [AWERTLManager.sharedInstance registerUIElement:view];
+            }
+            objc_setAssociatedObject(view, @selector(awertl_applyTextDirection:), apply, OBJC_ASSOCIATION_COPY_NONATOMIC);
+            apply(view, AWERTLShouldAdapt(view));
+        };
+    });
 }
 
 @end

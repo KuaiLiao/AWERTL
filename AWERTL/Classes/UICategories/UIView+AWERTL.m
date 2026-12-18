@@ -156,7 +156,11 @@
     self.semanticContentAttribute = target;
 }
 
-- (void)awertl_applyTextDirection:(BOOL)rtl {}
+- (void)awertl_applyTextDirection:(BOOL)rtl
+{
+    void (^apply)(UIView *, BOOL) = objc_getAssociatedObject(self, _cmd);
+    if (apply) apply(self, rtl);
+}
 
 - (void)awertl_renewLayerTransformForceRecursively:(BOOL)forceRecursively
 {

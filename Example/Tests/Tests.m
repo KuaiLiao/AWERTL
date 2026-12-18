@@ -13,6 +13,49 @@
 #import "UITextView+AWERTL.h"
 #import "UIView+AWERTL.h"
 #import "AWERTLWhiteListManager.h"
+#import "YYLabel+AWERTL.h"
+#import "TTTAttributedLabel+LocalizationsPlus.h"
+#import <objc/runtime.h>
+#import "../../AWERTL/Classes/Utils/AWERTLSwizzle.h"
+
+@interface AWERTLHookBase : NSObject
+- (NSInteger)score;
++ (NSInteger)score;
+@end
+@implementation AWERTLHookBase
+- (NSInteger)score { return _cmd == @selector(score) ? 10 : -1; }
++ (NSInteger)score { return 2; }
+@end
+
+@interface AWERTLHookChild : AWERTLHookBase
+@end
+@implementation AWERTLHookChild
+@end
+
+static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
+    SEL selector = @selector(score);
+    typedef NSInteger (*Score)(id, SEL);
+    return AWERTLSwizzle(cls, selector, class_getInstanceMethod(AWERTLHookBase.class, selector), ^id(AWERTLOriginalIMP original) {
+        return ^NSInteger(id receiver) { return ((Score)original())(receiver, selector) + delta; };
+    });
+}
+
+// The optional adapters discover these test doubles by class name at runtime.
+@interface AWERTLTestLabelBase : UIView
+@property (nonatomic) NSTextAlignment textAlignment;
+@end
+@implementation AWERTLTestLabelBase
+@end
+
+@interface YYLabel : AWERTLTestLabelBase
+@end
+@implementation YYLabel
+@end
+
+@interface TTTAttributedLabel : UILabel
+@end
+@implementation TTTAttributedLabel
+@end
 
 @interface AWERTLTestImageView : UIImageView
 @end
@@ -35,6 +78,80 @@
 @end
 
 @implementation Tests
+
+- (void)testInheritedHookTracksLaterParentHook {
+    XCTAssertTrue(AWERTLAddToScore(AWERTLHookChild.class, 3));
+    XCTAssertEqual([AWERTLHookBase new].score, 10);
+    XCTAssertEqual([AWERTLHookChild new].score, 13);
+    XCTAssertTrue(AWERTLAddToScore(AWERTLHookBase.class, 7));
+    XCTAssertEqual([AWERTLHookChild new].score, 20);
+    XCTAssertFalse(AWERTLAddToScore(AWERTLHookChild.class, 9));
+    XCTAssertEqual([AWERTLHookChild new].score, 20);
+}
+
+- (void)testConcurrentClassHookInstallsOnce {
+    dispatch_apply(20, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^(size_t index) {
+        AWERTLAddToScore(object_getClass(AWERTLHookChild.class), 5);
+    });
+    XCTAssertEqual([AWERTLHookChild score], 7);
+    XCTAssertEqual([AWERTLHookBase score], 2);
+}
+
+- (void)testHookRejectsMissingAndMismatchedMethods {
+    Method getter = class_getInstanceMethod(UILabel.class, @selector(textAlignment));
+    __block BOOL called = NO;
+    AWERTLHookFactory unexpected = ^id(AWERTLOriginalIMP original) { called = YES; return nil; };
+    XCTAssertFalse(AWERTLSwizzle(Nil, @selector(textAlignment), getter, unexpected));
+    XCTAssertFalse(AWERTLSwizzle(NSObject.class, @selector(textAlignment), getter, unexpected));
+    XCTAssertFalse(AWERTLSwizzle(UILabel.class, @selector(setTextAlignment:), getter, unexpected));
+    XCTAssertFalse(called);
+}
+
+- (void)testOptionalLabelHookInstallsOnceAndDoesNotChangeSuperclass {
+    [AWERTLYYTextAdaption awertl_load];
+    IMP first = class_getMethodImplementation(YYLabel.class, @selector(setTextAlignment:));
+    [AWERTLYYTextAdaption awertl_load];
+    XCTAssertEqual(first, class_getMethodImplementation(YYLabel.class, @selector(setTextAlignment:)));
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    AWERTLTestLabelBase *base = [AWERTLTestLabelBase new];
+    base.textAlignment = NSTextAlignmentLeft;
+    XCTAssertEqual(base.textAlignment, NSTextAlignmentLeft);
+    YYLabel *label = [YYLabel new];
+    label.textAlignment = NSTextAlignmentLeft;
+    XCTAssertEqual(label.textAlignment, NSTextAlignmentRight);
+    AWERTLManager.sharedInstance.enableRTL = NO;
+    XCTAssertEqual(label.textAlignment, NSTextAlignmentLeft);
+}
+
+- (void)testOptionalLabelsRespectNativeSubtree {
+    [AWERTLYYTextAdaption awertl_load];
+    [AWERTLTTTAttributedLabel awertl_load];
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    UIView *native = [UIView new];
+    native.awertl_viewType = AWERTLViewTypeNormalWithAllDescendants;
+    YYLabel *yy = [YYLabel new];
+    yy.textAlignment = NSTextAlignmentLeft;
+    [native addSubview:yy];
+    XCTAssertEqual(yy.textAlignment, NSTextAlignmentLeft);
+    [yy removeFromSuperview];
+    XCTAssertEqual(yy.textAlignment, NSTextAlignmentRight);
+    TTTAttributedLabel *ttt = [TTTAttributedLabel new];
+    ttt.textAlignment = NSTextAlignmentNatural;
+    XCTAssertEqual(ttt.textAlignment, NSTextAlignmentRight);
+    [native addSubview:ttt];
+    XCTAssertEqual(ttt.textAlignment, NSTextAlignmentNatural);
+}
+
+- (void)testOptionalLabelHookDoesNotRetainReceiver {
+    [AWERTLYYTextAdaption awertl_load];
+    __weak YYLabel *weakLabel;
+    @autoreleasepool {
+        YYLabel *label = [YYLabel new];
+        weakLabel = label;
+        label.textAlignment = NSTextAlignmentRight;
+    }
+    XCTAssertNil(weakLabel);
+}
 
 - (void)testDetachedAutomaticImageFollowsDirectionChanges {
     AWERTLManager.sharedInstance.flipImageNames = @[@"arrow"];
