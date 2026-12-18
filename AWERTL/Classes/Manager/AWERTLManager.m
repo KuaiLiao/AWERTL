@@ -12,7 +12,7 @@
 
 @interface AWERTLManager ()
 
-@property (nonatomic, strong) NSPointerArray *registeredUIElements;
+@property (nonatomic, strong) NSHashTable<id> *registeredUIElements;
 
 @end
 
@@ -24,14 +24,27 @@
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         manager = [[AWERTLManager alloc] init];
-        manager.registeredUIElements = [NSPointerArray pointerArrayWithOptions:NSPointerFunctionsWeakMemory];
+        // Use weak references and deduplicate by object identity to avoid duplicate notifications from repeated attachment or multiple reload blocks.
+        manager.registeredUIElements = [NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality];
     });
     return manager;
 }
 
-- (void)registerUIElement:(UIView *)element
+- (void)registerUIElement:(id)element
 {
-    [self.registeredUIElements addPointer:(__bridge void * _Nullable)(element)];
+    if (element) {
+        [self.registeredUIElements addObject:element];
+    }
+}
+
+- (BOOL)shouldFlipImageWithName:(NSString *)name
+{
+    // Check the current delegate each time to avoid using stale selector support information after it is replaced or deallocated.
+    id<AWERTLManagerDelegate> delegate = self.delegate;
+    if ([delegate respondsToSelector:@selector(AWERTLManager:shouldFlipImageWithName:)]) {
+        return [delegate AWERTLManager:self shouldFlipImageWithName:name];
+    }
+    return [self.flipImageNames containsObject:name];
 }
 
 - (void)setEnableRTL:(BOOL)enableRTL
@@ -40,14 +53,16 @@
         return;
     }
     _enableRTL = enableRTL;
-    NSInteger count = self.registeredUIElements.count;
+    // Take a snapshot before reloading so callbacks can register new objects.
+    NSArray *elements = self.registeredUIElements.allObjects;
     NSMutableSet<UIView *> *rootViews = [NSMutableSet set];
-    for (NSInteger i = 0; i < count; i++) {
-        UIView *element = (UIView *)[self.registeredUIElements pointerAtIndex:i];
-        [element awertl_performReload];
-        if (!element) {
+    for (id object in elements) {
+        [object awertl_performReload];
+        // Reload blocks also support non-view objects; only UIView instances participate in root view mirroring updates.
+        if (![object isKindOfClass:[UIView class]]) {
             continue;
         }
+        UIView *element = object;
         if (element.window && element.window != element) {
             continue;
         }
@@ -63,11 +78,13 @@
         UISemanticContentAttribute attr = enableRTL ? UISemanticContentAttributeForceRightToLeft : UISemanticContentAttributeForceLeftToRight;
         [UIView appearance].semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
         [UISearchBar appearance].semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+        /// Work around collection view alignment issues.
+        [UICollectionView appearance].semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
         [UILabel appearance].semanticContentAttribute = attr;
         [UITextField appearance].semanticContentAttribute = attr;
         [UITextView appearance].semanticContentAttribute = attr;
         [UIDatePicker appearance].semanticContentAttribute = attr;
-        [UIView appearanceWhenContainedIn:[UIDatePicker class], nil].semanticContentAttribute = attr;
+        [UIView appearanceWhenContainedInInstancesOfClasses:@[[UIDatePicker class]]].semanticContentAttribute = attr;
     }
 }
 

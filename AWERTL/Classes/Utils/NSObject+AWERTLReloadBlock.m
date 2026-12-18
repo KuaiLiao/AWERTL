@@ -2,11 +2,12 @@
 //  NSObject+AWERTLReloadBlock.m
 //  AWERTL
 //
-//  Created by 熊典 on 2018/12/6.
+//  Created by Xiong Dian on 2018/12/6.
 //
 
 #import "NSObject+AWERTLReloadBlock.h"
 #import <objc/runtime.h>
+#import "AWERTLManager.h"
 
 @interface NSObject ()
 
@@ -30,6 +31,8 @@
 {
     if (!self.awertl_reloadBlocks) {
         self.awertl_reloadBlocks = [NSMutableDictionary dictionary];
+        // Register when the first reload block is added so unattached views and other objects can also respond to direction changes.
+        [[AWERTLManager sharedInstance] registerUIElement:self];
     }
     if (reloadBlock) {
         [self.awertl_reloadBlocks setObject:reloadBlock forKey:key];

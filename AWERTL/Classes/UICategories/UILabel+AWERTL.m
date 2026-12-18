@@ -12,7 +12,8 @@
 
 @implementation UILabel (AWERTL)
 
-+ (void)load
+// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
++ (void)awertl_load
 {
     ALPSwizzle(self, setTextAlignment:, awertl_setTextAlignment:);
     ALPSwizzle(self, setAttributedText:, awertl_setAttributedText:);

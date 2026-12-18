@@ -21,7 +21,8 @@
 @implementation UIView (AWERTL)
 
 #pragma mark - Swizzle
-+ (void)load
+// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
++ (void)awertl_load
 {
     ALPSwizzle(self, didMoveToSuperview, awertl_didMoveToSuperview);
     ALPSwizzle(self, didMoveToWindow, awertl_didMoveToWindow);
@@ -38,6 +39,7 @@
 {
     [self awertl_didMoveToWindow];
     [self awertl_renewLayerTransformForceRecursively:NO];
+    // Views without reload blocks must also update when RTL changes; the manager deduplicates registrations.
     [[AWERTLManager sharedInstance] registerUIElement:self];
 }
 
@@ -93,6 +95,15 @@
     return type;
 }
 
+// Explicitly bypass parent-child mirroring cancellation; retain the extension library property name for caller compatibility.
+- (void)setLm_awt_forceFlip_no_calculate:(BOOL)lm_awt_forceFlip_no_calculate {
+    objc_setAssociatedObject(self, @selector(lm_awt_forceFlip_no_calculate), @(lm_awt_forceFlip_no_calculate), OBJC_ASSOCIATION_RETAIN);
+}
+
+- (BOOL)lm_awt_forceFlip_no_calculate {
+    return [objc_getAssociatedObject(self, _cmd) boolValue];
+}
+
 #pragma mark - RTL
 - (void)awertl_renewLayerTransformForceRecursively:(BOOL)forceRecursively
 {
@@ -102,6 +113,9 @@
     BOOL shouldFlipCurrentView = updatedViewType == AWERTLViewTypeFlip || updatedViewType == AWERTLViewTypeFlipWithAllDescendants;
     BOOL shouldFlipSuperview = superViewCalculatedViewType == AWERTLViewTypeFlip || superViewCalculatedViewType == AWERTLViewTypeFlipWithAllDescendants;
     BOOL shouldSetFlipTransform = shouldFlipSuperview ^ shouldFlipCurrentView;
+    if (self.lm_awt_forceFlip_no_calculate) {
+        shouldSetFlipTransform = YES;
+    }
     if (shouldSetFlipTransform && [AWERTLManager sharedInstance].enableRTL) {
         self.layer.awertl_basicTransform = CGAffineTransformMakeScale(-1, 1);
     } else {

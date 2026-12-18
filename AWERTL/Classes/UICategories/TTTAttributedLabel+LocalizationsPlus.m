@@ -7,12 +7,13 @@
 
 #import "TTTAttributedLabel+LocalizationsPlus.h"
 #import <objc/runtime.h>
-#import "AWERTLManager.h"
 #import "RSSwizzle.h"
+#import "AWERTLManager.h"
 
 @implementation AWERTLTTTAttributedLabel
 
-+ (void)load
+// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
++ (void)awertl_load
 {
     Class class = NSClassFromString(@"TTTAttributedLabel");
     if (!class) {

@@ -9,4 +9,7 @@
 
 @interface AWERTLTTTAttributedLabel : NSObject
 
+// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
++ (void)awertl_load;
+
 @end

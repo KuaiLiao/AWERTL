@@ -2,7 +2,7 @@
 //  UIImage+AWERTL.m
 //  AWERTL
 //
-//  Created by 熊典 on 2018/12/6.
+//  Created by Xiong Dian on 2018/12/6.
 //
 
 #import "UIImage+AWERTL.h"
@@ -10,7 +10,8 @@
 
 @implementation UIImage (AWERTL)
 
-+ (void)load
+// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
++ (void)awertl_load
 {
     ALPSwizzleClass(self, imageNamed:, awertl_imageNamed:);
     ALPSwizzleClass(self, imageNamed:inBundle:compatibleWithTraitCollection:, awertl_imageNamed:inBundle:compatibleWithTraitCollection:);

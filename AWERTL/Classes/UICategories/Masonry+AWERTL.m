@@ -10,7 +10,8 @@
 
 @implementation AWERTLMasonryAdaption
 
-+ (void)load
+// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
++ (void)awertl_load
 {
     [self swizzleClass:@"MASConstraintMaker" oldMethod:@"leading" withNewMethod:@"left"];
     [self swizzleClass:@"MASConstraintMaker" oldMethod:@"trailing" withNewMethod:@"right"];
@@ -20,6 +21,8 @@
     [self swizzleClass:@"UIView" oldMethod:@"mas_trailing" withNewMethod:@"mas_right"];
     [self swizzleClass:@"UIView" oldMethod:@"mas_leadingMargin" withNewMethod:@"mas_leftMargin"];
     [self swizzleClass:@"UIView" oldMethod:@"mas_trailingMargin" withNewMethod:@"mas_rightMargin"];
+    [self swizzleClass:@"UILayoutGuide" oldMethod:@"mas_leading" withNewMethod:@"mas_left"];
+    [self swizzleClass:@"UILayoutGuide" oldMethod:@"mas_trailing" withNewMethod:@"mas_right"];
 }
 
 + (void)swizzleClass:(NSString *)className oldMethod:(NSString *)oldMethodName withNewMethod:(NSString *)newMethodName

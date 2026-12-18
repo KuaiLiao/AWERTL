@@ -7,23 +7,34 @@
 
 #import <Foundation/Foundation.h>
 
+@class AWERTLManager;
+
 NS_ASSUME_NONNULL_BEGIN
+
+@protocol AWERTLManagerDelegate <NSObject>
+
+@required
+
+- (BOOL)AWERTLManager:(AWERTLManager *)manager shouldFlipImageWithName:(NSString *)name;
+
+@end
 
 @interface AWERTLManager : NSObject
 
-/**
- * Turn on / off AWERTL via this property.
- */
+// Defer to the delegate when available to determine whether an image should be mirrored.
+@property (nonatomic, weak, nullable) id<AWERTLManagerDelegate> delegate;
+
+/** Enable or disable RTL adaptation. */
 @property (nonatomic, assign) BOOL enableRTL;
 
-/**
- * Set a list of image names that should be flipped when enableRTL is true (e.g. directional images)
- */
+/** Preserve the existing image name list; use it when no image flipping delegate is provided. */
 @property (nonatomic, strong) NSArray<NSString *> *flipImageNames;
 
 + (instancetype)sharedInstance;
 
-- (void)registerUIElement:(UIView *)element;
+- (void)registerUIElement:(id)element;
+
+- (BOOL)shouldFlipImageWithName:(NSString *)name;
 
 @end
 

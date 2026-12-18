@@ -11,6 +11,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface UILabel (AWERTL)
 
+// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
++ (void)awertl_load;
+
 @end
 
 NS_ASSUME_NONNULL_END

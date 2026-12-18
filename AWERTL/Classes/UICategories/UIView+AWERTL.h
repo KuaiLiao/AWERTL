@@ -39,6 +39,9 @@ NS_ASSUME_NONNULL_BEGIN
  */
 @property (nonatomic, assign, readonly) AWERTLViewType awertl_calculatedViewType;
 
+/** Force mirroring of the current layer in RTL mode, independent of the parent view mirroring calculation. */
+@property (nonatomic, assign) BOOL lm_awt_forceFlip_no_calculate;
+
 /**
  * Force renewing the view's RTL behavior w/wo its descendants
  */
@@ -48,6 +51,9 @@ NS_ASSUME_NONNULL_BEGIN
  * [For Overriding] The view's actual behavior when it's set to AWERTLViewTypeAuto
  */
 - (AWERTLViewType)awertl_automaticViewType;
+
+// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
++ (void)awertl_load;
 
 @end
 

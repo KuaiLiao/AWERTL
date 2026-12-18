@@ -15,9 +15,10 @@
 
 @implementation AWERTLWhiteListManager
 
-+ (void)load
+// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
++ (void)awertl_load
 {
-    NSArray<NSString *> *noFlipWhiteListClasses = @[@"UILabel", @"UITextView", @"UITextField", @"UIWebView", @"WKWebView", @"UIImageView", @"UISearchBar", @"PUPhotosSectionHeaderContentView", @"UITableViewIndex", @"YYLabel", @"LOTAnimationView", ALPBase64Decode(@"X1VJUmVtb3RlVmlldw==") /* _UIRemoteView */ , ALPBase64Decode(@"VUlBdXRvY29ycmVjdFRleHRWaWV3") /* UIAutocorrectTextView */ ];
+    NSArray<NSString *> *noFlipWhiteListClasses = @[@"UILabel", @"UITextView", @"UITextField", @"UIWebView", @"WKWebView", @"UIImageView", @"UISearchBar", @"PUPhotosSectionHeaderContentView", @"UITableViewIndex", @"YYLabel", @"LOTAnimationView", @"LottieAnimationView", ALPBase64Decode(@"X1VJUmVtb3RlVmlldw==") /* _UIRemoteView */ , ALPBase64Decode(@"VUlBdXRvY29ycmVjdFRleHRWaWV3") /* UIAutocorrectTextView */ , @"RCTRootView"];
     [noFlipWhiteListClasses enumerateObjectsUsingBlock:^(NSString * _Nonnull obj, NSUInteger idx, BOOL * _Nonnull stop) {
         BOOL shouldFlip = NO;
         BOOL shouldInherit = NO;

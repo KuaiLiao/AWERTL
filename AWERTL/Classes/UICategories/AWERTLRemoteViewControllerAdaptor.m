@@ -12,7 +12,8 @@
 
 @implementation SFSafariViewController (AWERTL)
 
-+ (void)load
+// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
++ (void)awertl_load
 {
     ALPSwizzle(self, viewDidLoad, alpweb_viewDidLoad);
 }
@@ -27,7 +28,8 @@
 
 @implementation SKCloudServiceSetupViewController (AWERTL)
 
-+ (void)load
+// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
++ (void)awertl_load
 {
     ALPSwizzle(self, viewDidLoad, alpsk_viewDidLoad);
 }
@@ -42,7 +44,8 @@
 
 @implementation UIActivityViewController (AWERTL)
 
-+ (void)load
+// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
++ (void)awertl_load
 {
     ALPSwizzle(self, viewDidLoad, alp_act_viewDidLoad);
 }
@@ -57,7 +60,8 @@
 
 @implementation UIImagePickerController (AWERTL)
 
-+ (void)load
+// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
++ (void)awertl_load
 {
     ALPSwizzle(self, loadView, alp_act_loadView);
 }
@@ -72,7 +76,8 @@
 
 @implementation SKStoreProductViewController (AWERTL)
 
-+ (void)load
+// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
++ (void)awertl_load
 {
     ALPSwizzle(self, loadView, alp_act_loadView);
 }
@@ -81,6 +86,22 @@
 {
     [self alp_act_loadView];
     self.view.awertl_viewType = AWERTLViewTypeNormalWithAllDescendants;
+}
+
+@end
+
+@implementation UINavigationController (AWERTL)
+
+// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
++ (void)awertl_load
+{
+    ALPSwizzle(self, loadView, alp_act_loadView);
+}
+
+- (void)alp_act_loadView {
+    [self alp_act_loadView];
+    /// Required to prevent gesture issues when both the system and the app use Arabic.
+    self.view.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
 }
 
 @end

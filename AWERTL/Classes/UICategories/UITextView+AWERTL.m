@@ -12,12 +12,24 @@
 
 @implementation UITextView (AWERTL)
 
-+ (void)load
+// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
++ (void)awertl_load
 {
     ALPSwizzle(self, setTextAlignment:, awertl_setTextAlignment:);
     ALPSwizzle(self, setAttributedText:, awertl_setAttributedText:);
     ALPSwizzle(self, initWithFrame:, awertl_initWithFrame:);
     ALPSwizzle(self, initWithCoder:, awertl_initWithCoder:);
+    ALPSwizzle(self, setTextContainerInset:, awertl_setTextContainerInset:);
+}
+
+- (void)awertl_setTextContainerInset:(UIEdgeInsets)textContainerInset {
+    // Swap the left and right text container insets in RTL mode.
+    if ([AWERTLManager sharedInstance].enableRTL) {
+        CGFloat left = textContainerInset.left;
+        textContainerInset.left = textContainerInset.right;
+        textContainerInset.right = left;
+    }
+    [self awertl_setTextContainerInset:textContainerInset];
 }
 
 - (instancetype)awertl_initWithFrame:(CGRect)frame
@@ -63,7 +75,8 @@
     if (self.textAlignment == NSTextAlignmentNatural) {
         self.textAlignment = NSTextAlignmentLeft;
     } else {
-        self.textAlignment = self.textAlignment;
+        /// Call the original implementation via awertl_setTextAlignment to avoid repeated alignment conversion.
+        [self awertl_setTextAlignment:self.textAlignment];
     }
 }
 
