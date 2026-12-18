@@ -6,51 +6,53 @@
 //
 
 #import "AWERTLWhiteListManager.h"
-#import "UIView+AWERTL.h"
 #import <objc/runtime.h>
-#import "AWERTLManager.h"
-#import "UIView+AWERTL.h"
-#import "NSObject+AWERTLReloadBlock.h"
-#import "AWERTLDefinitions.h"
+#import "AWERTLInternal.h"
+
+static NSMapTable<Class, NSNumber *> *classRules;
+
+static AWERTLViewType AWERTLNormalView(id view, SEL selector) {
+    return AWERTLViewTypeNormal;
+}
 
 @implementation AWERTLWhiteListManager
+
++ (void)setAutomaticViewType:(AWERTLViewType)type forViewClass:(Class)viewClass
+{
+    NSParameterAssert([NSThread isMainThread]);
+    NSParameterAssert([viewClass isSubclassOfClass:UIView.class]);
+    if (type == AWERTLViewTypeAuto) {
+        [classRules removeObjectForKey:viewClass];
+    } else {
+        if (!classRules) classRules = [NSMapTable strongToStrongObjectsMapTable];
+        [classRules setObject:@(type) forKey:viewClass];
+    }
+}
+
++ (AWERTLViewType)awertl_ruleForClass:(Class)viewClass
+{
+    if (!classRules.count) return AWERTLViewTypeAuto;
+    for (Class cls = viewClass; cls != Nil; cls = class_getSuperclass(cls)) {
+        NSNumber *rule = [classRules objectForKey:cls];
+        if (rule) return rule.unsignedIntegerValue;
+    }
+    return AWERTLViewTypeAuto;
+}
 
 // Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
-    NSArray<NSString *> *noFlipWhiteListClasses = @[@"UILabel", @"UITextView", @"UITextField", @"UIWebView", @"WKWebView", @"UIImageView", @"UISearchBar", @"PUPhotosSectionHeaderContentView", @"UITableViewIndex", @"YYLabel", @"LOTAnimationView", @"LottieAnimationView", ALPBase64Decode(@"X1VJUmVtb3RlVmlldw==") /* _UIRemoteView */ , ALPBase64Decode(@"VUlBdXRvY29ycmVjdFRleHRWaWV3") /* UIAutocorrectTextView */ , @"RCTRootView"];
-    [noFlipWhiteListClasses enumerateObjectsUsingBlock:^(NSString * _Nonnull obj, NSUInteger idx, BOOL * _Nonnull stop) {
-        BOOL shouldFlip = NO;
-        BOOL shouldInherit = NO;
-        if ([obj hasPrefix:@"!"]) {
-            shouldFlip = YES;
-            obj = [obj substringFromIndex:1];
-        }
-        if ([obj hasSuffix:@"!"]) {
-            shouldInherit = YES;
-            obj = [obj substringToIndex:obj.length - 1];
-        }
-        Class class = NSClassFromString(obj);
-        SEL sel = NSSelectorFromString(@"awertl_automaticViewType");
-        if (!class) {
-            return;
-        }
-        IMP implementation = imp_implementationWithBlock(^(NSObject *self) {
-            if (shouldInherit) {
-                return shouldFlip ? AWERTLViewTypeFlipWithAllDescendants : AWERTLViewTypeNormalWithAllDescendants;
-            } else {
-                return shouldFlip ? AWERTLViewTypeFlip : AWERTLViewTypeNormal;
-            }
-        });
-        if (!class_addMethod(class, sel, implementation, method_getTypeEncoding(class_getInstanceMethod([UIView class], @selector(awertl_automaticViewType))))) {
-            Method method = class_getInstanceMethod(class, sel);
-            if (!method) {
-                return;
-            }
-            
-            method_setImplementation(method, implementation);
-        }
-    }];
+    NSArray *names = @[@"UILabel", @"UITextView", @"UITextField", @"WKWebView", @"UIImageView",
+                       @"UISearchBar", @"PUPhotosSectionHeaderContentView", @"UITableViewIndex",
+                       @"YYLabel", @"LOTAnimationView", @"LottieAnimationView", @"Lottie.LottieAnimationView",
+                       @"_UIRemoteView", @"UIAutocorrectTextView", @"RCTRootView"];
+    SEL selector = @selector(awertl_automaticViewType);
+    const char *encoding = method_getTypeEncoding(class_getInstanceMethod(UIView.class, selector));
+    for (NSString *name in names) {
+        Class cls = NSClassFromString(name);
+        // Existing class implementations, including app-supplied overrides, win.
+        if (cls) class_addMethod(cls, selector, (IMP)AWERTLNormalView, encoding);
+    }
 }
 
 @end

@@ -33,7 +33,9 @@
 - (void)registerUIElement:(id)element
 {
     if (element) {
-        [self.registeredUIElements addObject:element];
+        @synchronized (self.registeredUIElements) {
+            [self.registeredUIElements addObject:element];
+        }
     }
 }
 
@@ -49,42 +51,31 @@
 
 - (void)setEnableRTL:(BOOL)enableRTL
 {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ self.enableRTL = enableRTL; });
+        return;
+    }
     if (enableRTL == _enableRTL) {
         return;
     }
     _enableRTL = enableRTL;
     // Take a snapshot before reloading so callbacks can register new objects.
-    NSArray *elements = self.registeredUIElements.allObjects;
-    NSMutableSet<UIView *> *rootViews = [NSMutableSet set];
+    NSArray *elements;
+    @synchronized (self.registeredUIElements) {
+        elements = self.registeredUIElements.allObjects;
+    }
+    NSHashTable<UIView *> *rootViews = [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
     for (id object in elements) {
         [object awertl_performReload];
         // Reload blocks also support non-view objects; only UIView instances participate in root view mirroring updates.
         if (![object isKindOfClass:[UIView class]]) {
             continue;
         }
-        UIView *element = object;
-        if (element.window && element.window != element) {
-            continue;
-        }
-        
-        [rootViews addObject:[self rootViewForView:element]];
+        [rootViews addObject:[self rootViewForView:object]];
     }
     
-    [rootViews enumerateObjectsUsingBlock:^(UIView * _Nonnull obj, BOOL * _Nonnull stop) {
+    for (UIView *obj in rootViews) {
         [obj awertl_renewLayerTransformForceRecursively:YES];
-    }];
-    
-    if (@available(iOS 9_0, *)) {
-        UISemanticContentAttribute attr = enableRTL ? UISemanticContentAttributeForceRightToLeft : UISemanticContentAttributeForceLeftToRight;
-        [UIView appearance].semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
-        [UISearchBar appearance].semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
-        /// Work around collection view alignment issues.
-        [UICollectionView appearance].semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
-        [UILabel appearance].semanticContentAttribute = attr;
-        [UITextField appearance].semanticContentAttribute = attr;
-        [UITextView appearance].semanticContentAttribute = attr;
-        [UIDatePicker appearance].semanticContentAttribute = attr;
-        [UIView appearanceWhenContainedInInstancesOfClasses:@[[UIDatePicker class]]].semanticContentAttribute = attr;
     }
 }
 

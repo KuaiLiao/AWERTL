@@ -9,7 +9,6 @@
 #import "AWERTLRemoteViewControllerAdaptor.h"
 #import "AWERTLWhiteListManager.h"
 #import "CALayer+AWERTL.h"
-#import "Masonry+AWERTL.h"
 #import "TTTAttributedLabel+LocalizationsPlus.h"
 #import "UIImageView+AWERTL.h"
 #import "UILabel+AWERTL.h"
@@ -26,19 +25,14 @@
 + (void)load {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        if (@available(iOS 9.0, *)) {
-            [SFSafariViewController awertl_load];
-        }
-        if (@available(iOS 10.1, *)) {
-            [SKCloudServiceSetupViewController awertl_load];
-        }
+        [SFSafariViewController awertl_load];
+        [SKCloudServiceSetupViewController awertl_load];
         [UIActivityViewController awertl_load];
         [UIImagePickerController awertl_load];
         [SKStoreProductViewController awertl_load];
 
         [AWERTLWhiteListManager awertl_load];
         [CALayer awertl_load];
-        [AWERTLMasonryAdaption awertl_load];
         [AWERTLTTTAttributedLabel awertl_load];
         [UIImageView awertl_load];
         [UILabel awertl_load];

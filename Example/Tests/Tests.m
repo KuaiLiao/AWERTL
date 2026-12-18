@@ -12,6 +12,12 @@
 #import "NSObject+AWERTLReloadBlock.h"
 #import "UITextView+AWERTL.h"
 #import "UIView+AWERTL.h"
+#import "AWERTLWhiteListManager.h"
+
+@interface AWERTLTestImageView : UIImageView
+@end
+@implementation AWERTLTestImageView
+@end
 
 // 用可切换的代理验证动态图片决策，以及代理释放后的名单回退。
 @interface AWERTLTestImageDelegate : NSObject <AWERTLManagerDelegate>
@@ -29,6 +35,335 @@
 @end
 
 @implementation Tests
+
+- (void)testDetachedAutomaticImageFollowsDirectionChanges {
+    AWERTLManager.sharedInstance.flipImageNames = @[@"arrow"];
+    UIImage *arrow = [UIImage new];
+    arrow.awertl_imageName = @"arrow";
+    UIImageView *view = [UIImageView new];
+    view.image = arrow;
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    XCTAssertEqual(view.layer.awertl_basicTransform.a, -1);
+    AWERTLManager.sharedInstance.enableRTL = NO;
+    XCTAssertEqual(view.layer.awertl_basicTransform.a, 1);
+}
+
+- (void)testNativeRootOverridesForcedParentSemantics {
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
+    UIView *native = [UIView new];
+    native.awertl_viewType = AWERTLViewTypeNormalWithAllDescendants;
+    [window addSubview:native];
+    XCTAssertEqual(native.effectiveUserInterfaceLayoutDirection, UIUserInterfaceLayoutDirectionRightToLeft);
+    native.semanticContentAttribute = UISemanticContentAttributePlayback;
+    AWERTLManager.sharedInstance.enableRTL = NO;
+    XCTAssertEqual(native.semanticContentAttribute, UISemanticContentAttributePlayback);
+}
+
+- (void)testImagePolicyDoesNotOverrideCustomClassRule {
+    AWERTLManager.sharedInstance.flipImageNames = @[@"arrow"];
+    UIImage *image = [UIImage new];
+    image.awertl_imageName = @"arrow";
+    AWERTLTestImageView *view = [AWERTLTestImageView new];
+    view.image = image;
+    [AWERTLWhiteListManager setAutomaticViewType:AWERTLViewTypeNormal forViewClass:AWERTLTestImageView.class];
+    [view awertl_renewLayerTransformForceRecursively:NO];
+    XCTAssertEqual(view.awertl_calculatedViewType, AWERTLViewTypeNormal);
+    view.awertl_viewType = AWERTLViewTypeFlip;
+    XCTAssertEqual(view.awertl_calculatedViewType, AWERTLViewTypeFlip);
+    [AWERTLWhiteListManager setAutomaticViewType:AWERTLViewTypeAuto forViewClass:AWERTLTestImageView.class];
+    view.awertl_viewType = AWERTLViewTypeAuto;
+    XCTAssertEqual(view.awertl_calculatedViewType, AWERTLViewTypeFlip);
+}
+
+- (void)testBackgroundDirectionWriteReloadsOnMainThread {
+    NSObject *observer = [NSObject new];
+    XCTestExpectation *changed = [self expectationWithDescription:@"RTL updated on main thread"];
+    [observer awertl_addReloadBlockForKey:@"direction" andExecuteIt:^{
+        if (AWERTLManager.sharedInstance.enableRTL) {
+            XCTAssertTrue(NSThread.isMainThread);
+            [changed fulfill];
+        }
+    }];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+        AWERTLManager.sharedInstance.enableRTL = YES;
+    });
+    [self waitForExpectations:@[changed] timeout:3];
+    [observer awertl_removeReloadBlockForKey:@"direction"];
+}
+
+- (void)testRemoveReloadBlockKeepsOtherKeys {
+    NSObject *object = [NSObject new];
+    __block NSInteger count = 0;
+    [object awertl_addReloadBlockForKey:@"first" andExecuteIt:^{ count += 10; }];
+    [object awertl_addReloadBlockForKey:@"second" andExecuteIt:^{ count++; }];
+    [object awertl_removeReloadBlockForKey:@"first"];
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    XCTAssertEqual(count, 12);
+}
+
+- (void)testHighlightedImageFollowsAutomaticPolicy {
+    UIImageView *view = [UIImageView new];
+    UIImage *photo = [UIImage new];
+    UIImage *arrow = [UIImage new];
+    arrow.awertl_imageName = @"arrow";
+    AWERTLManager.sharedInstance.flipImageNames = @[@"arrow"];
+    view.image = photo;
+    view.highlightedImage = arrow;
+    view.highlighted = YES;
+    XCTAssertEqual(view.awertl_calculatedViewType, AWERTLViewTypeFlip);
+    view.highlighted = NO;
+    XCTAssertEqual(view.awertl_calculatedViewType, AWERTLViewTypeNormal);
+    XCTAssertEqual(view.awerl_origin_image, photo);
+}
+
+- (void)testUniformScaleOnlyMirrorsHorizontalComponent {
+    CALayer *layer = [CALayer layer];
+    layer.awertl_basicTransform = CGAffineTransformMakeScale(-1, 1);
+    CABasicAnimation *uniform = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
+    uniform.duration = 100;
+    uniform.toValue = @2;
+    [layer addAnimation:uniform forKey:@"zoom"];
+    CAAnimationGroup *group = (id)[layer animationForKey:@"zoom"];
+    XCTAssertTrue([group isKindOfClass:CAAnimationGroup.class]);
+    if (![group isKindOfClass:CAAnimationGroup.class]) return;
+    XCTAssertEqualObjects([(CABasicAnimation *)group.animations[0] toValue], @-2);
+    XCTAssertEqualObjects([(CABasicAnimation *)group.animations[1] toValue], @2);
+    layer.awertl_basicTransform = CGAffineTransformIdentity;
+    CABasicAnimation *restored = (id)[layer animationForKey:@"zoom"];
+    XCTAssertEqualObjects(restored.keyPath, @"transform.scale");
+    XCTAssertEqualObjects(restored.toValue, @2);
+}
+
+- (void)testNestedScaleGroupPreservesByValueAndTiming {
+    CALayer *layer = [CALayer layer];
+    CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"transform.scale.x"];
+    a.byValue = @0.5;
+    CAAnimationGroup *child = [CAAnimationGroup animation];
+    child.animations = @[a];
+    CAAnimationGroup *group = [CAAnimationGroup animation];
+    group.animations = @[child];
+    group.duration = 100;
+    group.beginTime = CACurrentMediaTime() + 5;
+    [layer addAnimation:group forKey:@"nested"];
+    layer.awertl_basicTransform = CGAffineTransformMakeScale(-1, 1);
+    CAAnimationGroup *installed = (id)[layer animationForKey:@"nested"];
+    CAAnimationGroup *inner = (id)installed.animations.firstObject;
+    CABasicAnimation *scale = (id)inner.animations.firstObject;
+    XCTAssertNil(scale.fromValue);
+    XCTAssertNil(scale.toValue);
+    XCTAssertEqualObjects(scale.byValue, @-0.5);
+    XCTAssertEqualObjects(a.byValue, @0.5);
+    XCTAssertEqual(installed.beginTime, group.beginTime);
+}
+
+- (void)testTransformWritesKeepMirrorAndRestoreLatestValue {
+    CALayer *layer = [CALayer layer];
+    layer.awertl_basicTransform = CGAffineTransformMakeScale(-1, 1);
+    CGAffineTransform affine = CGAffineTransformMakeScale(2, 3);
+    layer.affineTransform = affine;
+    XCTAssertEqual(layer.transform.m11, -2);
+    XCTAssertTrue(CGAffineTransformEqualToTransform(layer.affineTransform, affine));
+    layer.transform = CATransform3DMakeScale(4, 5, 6);
+    XCTAssertEqual(layer.transform.m11, -4);
+    layer.awertl_basicTransform = CGAffineTransformIdentity;
+    XCTAssertEqual(layer.transform.m11, 4);
+    XCTAssertEqual(layer.transform.m33, 6);
+}
+
+- (void)testExplicitImageFlipAndReturnToAuto {
+    UIImageView *view = [UIImageView new];
+    view.awertl_viewType = AWERTLViewTypeFlip;
+    view.image = [UIImage new];
+    XCTAssertEqual(view.awertl_viewType, AWERTLViewTypeFlip);
+    view.awertl_viewType = AWERTLViewTypeAuto;
+    XCTAssertEqual(view.awertl_calculatedViewType, AWERTLViewTypeNormal);
+    UIImage *arrow = [UIImage new];
+    arrow.awertl_imageName = @"arrow";
+    [AWERTLManager sharedInstance].flipImageNames = @[@"arrow"];
+    view.image = arrow;
+    view.awertl_viewType = AWERTLViewTypeFlip;
+    view.image = nil;
+    XCTAssertEqual(view.awertl_viewType, AWERTLViewTypeFlip);
+}
+
+- (void)testTextDirectionAndExplicitSemanticsRoundTrip {
+    UITextField *field = [UITextField new];
+    field.textAlignment = NSTextAlignmentNatural;
+    UITextView *text = [UITextView new];
+    text.textAlignment = NSTextAlignmentJustified;
+    UILabel *label = [UILabel new];
+    label.semanticContentAttribute = UISemanticContentAttributeSpatial;
+    label.textAlignment = NSTextAlignmentRight;
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    XCTAssertEqual(field.textAlignment, NSTextAlignmentNatural);
+    XCTAssertEqual(text.textAlignment, NSTextAlignmentJustified);
+    XCTAssertEqual(label.semanticContentAttribute, UISemanticContentAttributeSpatial);
+    XCTAssertEqual(label.textAlignment, NSTextAlignmentLeft);
+    AWERTLManager.sharedInstance.enableRTL = NO;
+    XCTAssertEqual(label.textAlignment, NSTextAlignmentRight);
+}
+
+- (void)testNativeSubtreeRestoresTextAndInsetsWhenReparented {
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    UIView *native = [UIView new];
+    native.awertl_viewType = AWERTLViewTypeNormalWithAllDescendants;
+    UITextView *text = [UITextView new];
+    text.textAlignment = NSTextAlignmentLeft;
+    text.textContainerInset = UIEdgeInsetsMake(0, 2, 0, 8);
+    [native addSubview:text];
+    XCTAssertEqual(text.textAlignment, NSTextAlignmentLeft);
+    XCTAssertEqual(text.textContainerInset.left, 2);
+    [text removeFromSuperview];
+    XCTAssertEqual(text.textAlignment, NSTextAlignmentRight);
+    XCTAssertEqual(text.textContainerInset.left, 8);
+}
+
+- (void)testDisabledNavigationAndCollectionRestoreSemantics {
+    UINavigationController *nav = [UINavigationController new];
+    [nav loadViewIfNeeded];
+    XCTAssertNotEqual(nav.view.semanticContentAttribute, UISemanticContentAttributeForceLeftToRight);
+    UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
+    UICollectionView *view = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:[UICollectionViewFlowLayout new]];
+    [window addSubview:view];
+    UISemanticContentAttribute original = view.semanticContentAttribute;
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    XCTAssertEqual(view.semanticContentAttribute, UISemanticContentAttributeForceLeftToRight);
+    AWERTLManager.sharedInstance.enableRTL = NO;
+    XCTAssertEqual(view.semanticContentAttribute, original);
+}
+
+- (void)testVisibleSceneWindow {
+    UIWindowScene *scene = (id)UIApplication.sharedApplication.connectedScenes.anyObject;
+    XCTSkipUnless([scene isKindOfClass:UIWindowScene.class], @"no window scene");
+    UIWindow *previous = scene.keyWindow;
+    [AWERTLManager sharedInstance].enableRTL = YES;
+    UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
+    w.rootViewController = [UIViewController new];
+    UILabel *label = [UILabel new];
+    [w.rootViewController.view addSubview:label];
+    [w makeKeyAndVisible];
+    [w layoutIfNeeded];
+    XCTAssertEqual(w.layer.awertl_basicTransform.a, -1, @"visible window");
+    XCTAssertEqual(w.layer.transform.m11 * label.layer.transform.m11, 1, @"label not mirrored");
+    [AWERTLManager sharedInstance].enableRTL = NO;
+    [AWERTLManager sharedInstance].enableRTL = YES;
+    XCTAssertEqual(w.layer.awertl_basicTransform.a, -1, @"visible window after toggle");
+    [w awertl_renewLayerTransformForceRecursively:YES];
+    XCTAssertEqual(w.layer.awertl_basicTransform.a, -1, @"manual refresh");
+    w.hidden = YES;
+    [previous makeKeyWindow];
+}
+
+- (void)testArchivedLabel {
+    UILabel *v = [UILabel new];
+    v.textAlignment = NSTextAlignmentCenter;
+    NSData *data = [NSKeyedArchiver archivedDataWithRootObject:v requiringSecureCoding:NO error:nil];
+    NSKeyedUnarchiver *decoder = [[NSKeyedUnarchiver alloc] initForReadingFromData:data error:nil];
+    decoder.requiresSecureCoding = NO;
+    UILabel *result = [decoder decodeObjectForKey:NSKeyedArchiveRootObjectKey];
+    [decoder finishDecoding];
+    XCTAssertNotNil(result);
+    XCTAssertEqual(result.textAlignment, NSTextAlignmentCenter);
+}
+
+- (void)testReloadMayRegisterAnotherKey {
+    NSObject *obj = [NSObject new];
+    __weak NSObject *weakObj = obj;
+    __block BOOL duringReload = NO;
+    [obj awertl_addReloadBlockForKey:@"one" andExecuteIt:^{
+        if (duringReload) [weakObj awertl_addReloadBlockForKey:@"two" andExecuteIt:^{}];
+    }];
+    [obj awertl_addReloadBlockForKey:@"three" andExecuteIt:^{}];
+    duringReload = YES;
+    XCTAssertNoThrow([obj awertl_performReload]);
+}
+
+- (void)testExplicitImageNormal {
+    [AWERTLManager sharedInstance].flipImageNames = @[@"arrow"];
+    UIImage *arrow = [UIImage new];
+    arrow.awertl_imageName = @"arrow";
+    UIImageView *v = [UIImageView new];
+    v.awertl_viewType = AWERTLViewTypeNormal;
+    v.image = arrow;
+    XCTAssertEqual(v.awertl_viewType, AWERTLViewTypeNormal);
+    v.image = nil;
+    XCTAssertEqual(v.awertl_viewType, AWERTLViewTypeNormal);
+}
+
+- (void)testInsetsToggle {
+    UITextView *v = [UITextView new];
+    v.textContainerInset = UIEdgeInsetsMake(1, 2, 3, 4);
+    [AWERTLManager sharedInstance].enableRTL = YES;
+    XCTAssertEqual(v.textContainerInset.left, 4);
+    v.textContainerInset = UIEdgeInsetsMake(1, 2, 3, 4);
+    [AWERTLManager sharedInstance].enableRTL = NO;
+    XCTAssertEqual(v.textContainerInset.left, 2);
+}
+
+- (void)testScaleYAndReuse {
+    [AWERTLManager sharedInstance].enableRTL = YES;
+    CALayer *layer = [CALayer layer];
+    layer.awertl_basicTransform = CGAffineTransformMakeScale(-1,1);
+    CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"transform.scale.y"];
+    a.toValue = @2;
+    a.duration = 200;
+    [layer addAnimation:a forKey:@"y"];
+    CABasicAnimation *stored = (id)[layer animationForKey:@"y"];
+    XCTAssertNil(stored.fromValue);
+    XCTAssertEqualObjects(stored.toValue, @2);
+    XCTAssertEqualObjects(a.toValue, @2);
+    a.keyPath = @"transform.scale.x";
+    a.toValue = @2;
+    [layer addAnimation:a forKey:@"first"];
+    [layer addAnimation:a forKey:@"second"];
+    XCTAssertEqualObjects([(CABasicAnimation *)[layer animationForKey:@"second"] toValue], @-2);
+}
+
+- (void)test3DTransform {
+    [AWERTLManager sharedInstance].enableRTL = YES;
+    UIView *v = [UIView new];
+    [[AWERTLManager sharedInstance] registerUIElement:v];
+    v.awertl_viewType = AWERTLViewTypeFlip;
+    CATransform3D t = CATransform3DMakeRotation(0.3,0,1,0);
+    t.m34 = -0.002;
+    v.layer.transform = t;
+    [AWERTLManager sharedInstance].enableRTL = NO;
+    XCTAssertEqualWithAccuracy(v.layer.transform.m34, -0.002, 0.000001);
+    XCTAssertEqualWithAccuracy(v.layer.transform.m13, t.m13, 0.000001);
+}
+
+- (void)testSemanticChange {
+    AWERTLManager *manager = AWERTLManager.sharedInstance;
+    manager.enableRTL = YES;
+    UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
+    UILabel *old = [UILabel new];
+    [window addSubview:old];
+    manager.enableRTL = NO;
+    UILabel *fresh = [UILabel new];
+    [window addSubview:fresh];
+    XCTAssertEqual(old.semanticContentAttribute, fresh.semanticContentAttribute);
+}
+
+- (void)testJustified {
+    [AWERTLManager sharedInstance].enableRTL = YES;
+    UILabel *v = [UILabel new];
+    v.textAlignment = NSTextAlignmentJustified;
+    XCTAssertEqual(v.textAlignment, NSTextAlignmentJustified);
+}
+
+- (void)testSceneWindow {
+    UIWindowScene *scene = (id)UIApplication.sharedApplication.connectedScenes.anyObject;
+    XCTSkipUnless([scene isKindOfClass:UIWindowScene.class], @"no window scene");
+    [AWERTLManager sharedInstance].enableRTL = YES;
+    UIWindow *window = [[UIWindow alloc] initWithWindowScene:scene];
+    [window addSubview:[UIView new]];
+    XCTAssertEqual(window.layer.awertl_basicTransform.a, -1);
+    [AWERTLManager sharedInstance].enableRTL = NO;
+    XCTAssertEqual(window.layer.awertl_basicTransform.a, 1);
+    [AWERTLManager sharedInstance].enableRTL = YES;
+    XCTAssertEqual(window.layer.awertl_basicTransform.a, -1);
+}
 
 - (void)setUp
 {

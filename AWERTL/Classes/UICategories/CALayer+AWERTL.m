@@ -9,7 +9,75 @@
 #import "AWERTLDefinitions.h"
 #import "AWERTLManager.h"
 
-static BOOL shouldEnableRTL = NO;
+static char AWERTLLogicalTransformKey;
+
+static NSNumber *AWERTLNegatedNumber(NSNumber *value) {
+    return value ? @(-value.doubleValue) : nil;
+}
+
+// Horizontal reflection is its own inverse. Copy only the affected branches of a group.
+static CAAnimation *AWERTLReflectAnimation(CAAnimation *animation) {
+    if ([animation isKindOfClass:CAAnimationGroup.class]) {
+        CAAnimationGroup *group = (id)animation;
+        CABasicAnimation *uniform = [group valueForKey:@"awertl_uniformScale"];
+        if (uniform) {
+            CABasicAnimation *restored = [uniform copy];
+            restored.beginTime = group.beginTime;
+            return restored;
+        }
+        NSMutableArray *children = nil;
+        NSArray *animations = group.animations;
+        for (NSUInteger i = 0; i < animations.count; i++) {
+            CAAnimation *child = AWERTLReflectAnimation(animations[i]);
+            if (child == animations[i]) continue;
+            if (!children) children = [animations mutableCopy];
+            children[i] = child;
+        }
+        if (!children) return animation;
+        CAAnimationGroup *copy = [group copy];
+        copy.animations = children;
+        return copy;
+    }
+    if (![animation isKindOfClass:CABasicAnimation.class]) return animation;
+    CABasicAnimation *scale = (id)animation;
+    BOOL uniform = [scale.keyPath isEqualToString:@"transform.scale"];
+    if (!uniform && ![scale.keyPath isEqualToString:@"transform.scale.x"]) return animation;
+    CABasicAnimation *x = [scale copy];
+    x.fromValue = AWERTLNegatedNumber(scale.fromValue);
+    x.toValue = AWERTLNegatedNumber(scale.toValue);
+    x.byValue = AWERTLNegatedNumber(scale.byValue);
+    if (!uniform) return x;
+
+    // A scalar cannot express a negative X scale and a positive Y scale simultaneously.
+    CAAnimationGroup *group = [CAAnimationGroup animation];
+    group.beginTime = scale.beginTime;
+    group.duration = scale.duration;
+    group.speed = scale.speed;
+    group.timeOffset = scale.timeOffset;
+    group.repeatCount = scale.repeatCount;
+    group.repeatDuration = scale.repeatDuration;
+    group.autoreverses = scale.autoreverses;
+    group.fillMode = scale.fillMode;
+    group.removedOnCompletion = scale.removedOnCompletion;
+    group.delegate = scale.delegate;
+    [group setValue:[scale copy] forKey:@"awertl_uniformScale"];
+    CABasicAnimation *y = [scale copy];
+    CABasicAnimation *z = [scale copy];
+    x.keyPath = @"transform.scale.x";
+    y.keyPath = @"transform.scale.y";
+    z.keyPath = @"transform.scale.z";
+    for (CABasicAnimation *axis in @[x, y, z]) {
+        axis.beginTime = 0;
+        axis.speed = 1;
+        axis.timeOffset = 0;
+        axis.repeatCount = 0;
+        axis.repeatDuration = 0;
+        axis.autoreverses = NO;
+        axis.delegate = nil;
+    }
+    group.animations = @[x, y, z];
+    return group;
+}
 
 @implementation CALayer (AWERTL)
 
@@ -17,6 +85,7 @@ static BOOL shouldEnableRTL = NO;
 + (void)awertl_load
 {
     ALPSwizzle(self, setAffineTransform:, awertl_setAffineTransform:);
+    ALPSwizzle(self, setTransform:, awertl_setTransform:);
     ALPSwizzle(self, affineTransform, awertl_affineTransform);
     ALPSwizzle(self, addAnimation:forKey:, awertl_addAnimation:forKey:);
     ALPSwizzle(self, renderInContext:, awertl_renderInContext:);
@@ -33,9 +102,21 @@ static BOOL shouldEnableRTL = NO;
     if (CGAffineTransformEqualToTransform(originTransform , awertl_basicTransform)) {
         return;
     }
-    objc_setAssociatedObject(self, @selector(awertl_basicTransform), [NSValue valueWithCGAffineTransform:awertl_basicTransform], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    self.affineTransform = self.affineTransform;
-    [self awertl_resetIfNeededWhenBasicTransformChanged:originTransform];
+    NSValue *logical = objc_getAssociatedObject(self, &AWERTLLogicalTransformKey);
+    CATransform3D transform = logical ? logical.CATransform3DValue : self.transform;
+    NSValue *base = CGAffineTransformIsIdentity(awertl_basicTransform) ? nil : [NSValue valueWithCGAffineTransform:awertl_basicTransform];
+    objc_setAssociatedObject(self, @selector(awertl_basicTransform), base, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!base) objc_setAssociatedObject(self, &AWERTLLogicalTransformKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.transform = transform;
+    [CATransaction commit];
+    if ((originTransform.a == -1) == (awertl_basicTransform.a == -1)) return;
+    for (NSString *key in self.animationKeys) {
+        CAAnimation *current = [self animationForKey:key];
+        CAAnimation *updated = AWERTLReflectAnimation(current);
+        if (updated != current) [self awertl_addAnimation:updated forKey:key];
+    }
 }
 
 - (CGAffineTransform)awertl_basicTransform
@@ -54,14 +135,20 @@ static BOOL shouldEnableRTL = NO;
     return [objc_getAssociatedObject(self, _cmd) boolValue];
 }
 
+- (void)awertl_setTransform:(CATransform3D)transform
+{
+    NSValue *base = objc_getAssociatedObject(self, @selector(awertl_basicTransform));
+    if (base) {
+        objc_setAssociatedObject(self, &AWERTLLogicalTransformKey, [NSValue valueWithCATransform3D:transform], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        transform = CATransform3DConcat(CATransform3DMakeAffineTransform(base.CGAffineTransformValue), transform);
+    }
+    [self awertl_setTransform:transform];
+}
+
 - (void)awertl_setAffineTransform:(CGAffineTransform)m
 {
-    if (!shouldEnableRTL && [AWERTLManager sharedInstance].enableRTL) {
-        shouldEnableRTL = YES;
-    }
-    if (shouldEnableRTL) {
-        objc_setAssociatedObject(self, @selector(awertl_affineTransform), [NSValue valueWithCGAffineTransform:m], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [self awertl_setAffineTransform:CGAffineTransformConcat(self.awertl_basicTransform, m)];
+    if (objc_getAssociatedObject(self, @selector(awertl_basicTransform))) {
+        self.transform = CATransform3DMakeAffineTransform(m);
     } else {
         [self awertl_setAffineTransform:m];
     }
@@ -69,90 +156,19 @@ static BOOL shouldEnableRTL = NO;
 
 - (CGAffineTransform)awertl_affineTransform
 {
-    if (!shouldEnableRTL && [AWERTLManager sharedInstance].enableRTL) {
-        shouldEnableRTL = YES;
-    }
-    if (shouldEnableRTL) {
-        NSValue *value = objc_getAssociatedObject(self, @selector(awertl_affineTransform));
-        return value ? [value CGAffineTransformValue] : [self awertl_affineTransform];
-    } else {
-        return [self awertl_affineTransform];
-    }
+    NSValue *logical = objc_getAssociatedObject(self, &AWERTLLogicalTransformKey);
+    return logical ? CATransform3DGetAffineTransform(logical.CATransform3DValue) : [self awertl_affineTransform];
 }
 
 - (void)awertl_addAnimation:(CAAnimation *)anim forKey:(NSString *)key
 {
-    // Scale animations within animation groups must also account for the layer's base mirroring.
-    if ([anim isKindOfClass:[CAAnimationGroup class]]) {
-        CAAnimationGroup *animationGroup = (CAAnimationGroup *)anim;
-        [animationGroup.animations enumerateObjectsUsingBlock:^(CAAnimation * _Nonnull animation, NSUInteger idx, BOOL * _Nonnull stop) {
-            [self awertl_adaptAnimation:animation forBasicTransform:self.awertl_basicTransform];
-        }];
-    } else {
-        [self awertl_adaptAnimation:anim forBasicTransform:self.awertl_basicTransform];
-    }
+    if (self.awertl_basicTransform.a == -1) anim = AWERTLReflectAnimation(anim);
     [self awertl_addAnimation:anim forKey:key];
-}
-
-- (void)awertl_adaptAnimation:(CAAnimation *)anim forBasicTransform:(CGAffineTransform)transform
-{
-    if ([anim isKindOfClass:[CABasicAnimation class]]) {
-        CABasicAnimation *basicAnim = (CABasicAnimation *)anim;
-        if ([basicAnim.keyPath hasPrefix:@"transform.scale"] && transform.a == -1) {
-            basicAnim.fromValue = @([basicAnim.fromValue floatValue] * -1);
-            basicAnim.toValue = @([basicAnim.toValue floatValue] * -1);
-        }
-    }
-}
-
-- (void)awertl_resetIfNeededWhenBasicTransformChanged:(CGAffineTransform)originTransform
-{
-    // Restore animations using the old transform, then apply the new transform through the animation addition method.
-    [self.animationKeys enumerateObjectsUsingBlock:^(NSString * _Nonnull obj, NSUInteger idx, BOOL * _Nonnull stop) {
-        CAAnimation *animation = [self animationForKey:obj];
-        CAAnimation *originAnimation = [self awertl_originAnimationOfAnimation:animation withBasicTransform:originTransform];
-        if (animation != originAnimation) {
-            [self removeAnimationForKey:obj];
-            [self addAnimation:originAnimation forKey:obj];
-        }
-    }];
-}
-
-- (CAAnimation *)awertl_originAnimationOfAnimation:(CAAnimation *)anim withBasicTransform:(CGAffineTransform)transform
-{
-    CGFloat scale = transform.a == 1 ? 1.0 : -1.0;
-    if ([anim isKindOfClass:[CABasicAnimation class]]) {
-        CABasicAnimation *basicAnim = (CABasicAnimation *)anim;
-        if ([basicAnim.keyPath hasPrefix:@"transform.scale"]) {
-            CABasicAnimation *originAnim = [basicAnim copy];
-            originAnim.fromValue = @([basicAnim.fromValue floatValue] * scale);
-            originAnim.toValue = @([basicAnim.toValue floatValue] * scale);
-            return originAnim;
-        }
-    } else if ([anim isKindOfClass:[CAAnimationGroup class]]) {
-        CAAnimationGroup *originAnim = [(CAAnimationGroup *)anim copy];
-        __block BOOL needModifyAnimationInGroup = NO;
-        [originAnim.animations enumerateObjectsUsingBlock:^(CAAnimation * _Nonnull animation, NSUInteger idx, BOOL * _Nonnull stop) {
-            if ([animation isKindOfClass:[CABasicAnimation class]]) {
-                CABasicAnimation *basicAnim = (CABasicAnimation *)animation;
-                if ([basicAnim.keyPath hasPrefix:@"transform.scale"]) {
-                    needModifyAnimationInGroup = YES;
-                    basicAnim.fromValue = @([basicAnim.fromValue floatValue] * scale);
-                    basicAnim.toValue = @([basicAnim.toValue floatValue] * scale);
-                }
-            }
-        }];
-        return needModifyAnimationInGroup ? originAnim : anim;
-    }
-    return anim;
 }
 
 - (void)awertl_renderInContext:(CGContextRef)ctx
 {
-    if (!shouldEnableRTL && [AWERTLManager sharedInstance].enableRTL) {
-        shouldEnableRTL = YES;
-    }
-    if (shouldEnableRTL) {
+    if ([AWERTLManager sharedInstance].enableRTL) {
         BOOL isRenderStartLayer = YES;
         CGAffineTransform allSuperLayerTransform = self.awertl_basicTransform;
         CALayer *layer = self;

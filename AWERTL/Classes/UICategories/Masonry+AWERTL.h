@@ -9,7 +9,7 @@
 
 @interface AWERTLMasonryAdaption : NSObject
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
+/// Opt in once at startup only for legacy apps that require physical Masonry edges globally.
 + (void)awertl_load;
 
 @end
