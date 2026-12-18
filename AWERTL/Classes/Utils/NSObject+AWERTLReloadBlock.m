@@ -29,23 +29,32 @@
 
 - (void)awertl_addReloadBlockForKey:(NSString *)key andExecuteIt:(void (^)(void))reloadBlock
 {
-    if (!self.awertl_reloadBlocks) {
-        self.awertl_reloadBlocks = [NSMutableDictionary dictionary];
-        // Register when the first reload block is added so unattached views and other objects can also respond to direction changes.
-        [[AWERTLManager sharedInstance] registerUIElement:self];
+    if (!reloadBlock) return;
+    @synchronized (self) {
+        if (!self.awertl_reloadBlocks) {
+            self.awertl_reloadBlocks = [NSMutableDictionary dictionary];
+            [[AWERTLManager sharedInstance] registerUIElement:self];
+        }
+        self.awertl_reloadBlocks[key] = [reloadBlock copy];
     }
-    if (reloadBlock) {
-        [self.awertl_reloadBlocks setObject:reloadBlock forKey:key];
-        reloadBlock();
+    reloadBlock();
+}
+
+- (void)awertl_removeReloadBlockForKey:(NSString *)key
+{
+    @synchronized (self) {
+        [self.awertl_reloadBlocks removeObjectForKey:key];
     }
 }
 
 - (void)awertl_performReload
 {
-    if (self.awertl_reloadBlocks) {
-        [self.awertl_reloadBlocks enumerateKeysAndObjectsUsingBlock:^(NSString * _Nonnull key, void (^ _Nonnull obj)(void), BOOL * _Nonnull stop) {
-            obj();
-        }];
+    NSArray *blocks;
+    @synchronized (self) {
+        blocks = self.awertl_reloadBlocks.allValues;
+    }
+    for (void (^block)(void) in blocks) {
+        block();
     }
 }
 

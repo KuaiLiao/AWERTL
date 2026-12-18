@@ -6,63 +6,39 @@
 //
 
 #import "UILabel+AWERTL.h"
-#import "NSObject+AWERTLReloadBlock.h"
 #import "AWERTLDefinitions.h"
-#import "AWERTLManager.h"
+#import "AWERTLInternal.h"
 
 @implementation UILabel (AWERTL)
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
     ALPSwizzle(self, setTextAlignment:, awertl_setTextAlignment:);
-    ALPSwizzle(self, setAttributedText:, awertl_setAttributedText:);
-    ALPSwizzle(self, initWithFrame:, awertl_initWithFrame:);
-    ALPSwizzle(self, initWithCoder:, awertl_initWithCoder:);
+    ALPSwizzle(self, initWithCoder:, initAWERTLWithCoder:);
 }
 
-- (instancetype)awertl_initWithFrame:(CGRect)frame
+- (instancetype)initAWERTLWithCoder:(NSCoder *)coder
 {
-    [self awertl_initWithFrame:frame];
-    if (self) {
-        self.textAlignment = NSTextAlignmentLeft;
+    self = [self initAWERTLWithCoder:coder];
+    if (self && !objc_getAssociatedObject(self, @selector(awertl_setTextAlignment:))) {
+        self.textAlignment = self.textAlignment;
     }
     return self;
 }
 
-- (instancetype)awertl_initWithCoder:(NSCoder *)aDecoder
+- (void)awertl_setTextAlignment:(NSTextAlignment)alignment
 {
-    [self awertl_initWithCoder:aDecoder];
-    if (self) {
-        self.textAlignment = NSTextAlignmentLeft;
-    }
-    return self;
+    if (!objc_getAssociatedObject(self, @selector(awertl_setTextAlignment:))) [AWERTLManager.sharedInstance registerUIElement:self];
+    objc_setAssociatedObject(self, @selector(awertl_setTextAlignment:), @(alignment), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self awertl_setTextAlignment:AWERTLTextAlignment(alignment, AWERTLShouldAdapt(self) && [self shouldUseFlippedTextAlignment])];
 }
 
-- (void)awertl_setTextAlignment:(NSTextAlignment)textAlignment
+- (void)awertl_applyTextDirection:(BOOL)rtl
 {
-    @weakify(self);
-    [self awertl_addReloadBlockForKey:@"alignment" andExecuteIt:^{
-        @strongify(self);
-        if ([AWERTLManager sharedInstance].enableRTL && [self shouldUseFlippedTextAlignment]) {
-            if (textAlignment == NSTextAlignmentCenter) {
-                [self awertl_setTextAlignment:textAlignment];
-            } else if (textAlignment == NSTextAlignmentRight) {
-                [self awertl_setTextAlignment:NSTextAlignmentLeft];
-            } else {
-                [self awertl_setTextAlignment:NSTextAlignmentRight];
-            }
-        } else {
-            [self awertl_setTextAlignment:textAlignment];
-        }
-    }];
-}
-
-- (void)awertl_setAttributedText:(NSAttributedString *)attributedText
-{
-    [self awertl_setAttributedText:attributedText];
-    if (self.textAlignment == NSTextAlignmentNatural) {
-        self.textAlignment = NSTextAlignmentLeft;
+    NSNumber *original = objc_getAssociatedObject(self, @selector(awertl_setTextAlignment:));
+    if (original) {
+        NSTextAlignment target = AWERTLTextAlignment(original.integerValue, rtl && [self shouldUseFlippedTextAlignment]);
+        if (self.textAlignment != target) [self awertl_setTextAlignment:target];
     }
 }
 

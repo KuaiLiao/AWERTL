@@ -24,7 +24,7 @@ NS_ASSUME_NONNULL_BEGIN
 // Defer to the delegate when available to determine whether an image should be mirrored.
 @property (nonatomic, weak, nullable) id<AWERTLManagerDelegate> delegate;
 
-/** Enable or disable RTL adaptation. */
+/** Changes are synchronous on the main thread. Background writes are queued on the main thread. */
 @property (nonatomic, assign) BOOL enableRTL;
 
 /** Preserve the existing image name list; use it when no image flipping delegate is provided. */

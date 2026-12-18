@@ -1,9 +1,9 @@
 ## 接入指南
 
-`pod 'AWERTL'`
+`pod 'AWERTL'`，最低支持 iOS 15。支持 `initWithFrame:` 和 `initWithWindowScene:` 创建的窗口。
 
 ```objc
-// 设置在 RTL 下需要二次反转的 image names，如方向指示性图片
+// 在设置图片前配置需要跟随界面镜像的图片，如返回箭头。
 [AWERTLManager sharedInstance].flipImageNames = @[@"directional_image_name1", @"directional_image_name2"/*, ...*/];
 // 在 RTL 环境下，启动 AWERTL
 [AWERTLManager sharedInstance].enableRTL = YES;
@@ -31,17 +31,32 @@ self.imageDirectionPolicy = [ImageDirectionPolicy new];
 // 用 FSI/PDI 隔离文本方向，适合在混合方向文案中插入用户名等内容。
 NSString *isolatedName = [userName awertl_FSIString];
 
-// 特殊视图需要跳过父子镜像抵消计算时，可显式强制镜像并刷新。
+// 特殊视图需要跳过父子镜像抵消计算时，可显式强制镜像。
 view.lm_awt_forceFlip_no_calculate = YES;
-[view awertl_renewLayerTransformForceRecursively:NO];
 
 // 读取最近一次传入 UIImageView 的原始图片；清空图片后该属性为 nil。
 UIImage *originalImage = imageView.awerl_origin_image;
 ```
 
-方向切换会刷新所有通过 `awertl_addReloadBlockForKey:andExecuteIt:` 注册的对象，包括尚未加入窗口的视图和普通 `NSObject`；注册对象使用弱引用并去重。动画组中的缩放动画和运行中的缩放动画会跟随基础镜像变换更新。`UITextView` 在设置文本容器边距时会按当前方向交换左右边距。
+在主线程设置 `enableRTL` 会同步刷新；后台写入会异步转到主线程，执行前已有更新的写入时会跳过旧请求。通过 `awertl_addReloadBlockForKey:andExecuteIt:` 注册的对象使用弱引用并去重，包括离屏视图和普通 `NSObject`。对象本身持有回调，请避免在块内强引用它；用 `awertl_removeReloadBlockForKey:` 移除指定回调。
 
-导航控制器与集合视图固定使用 LTR 语义，由 AWERTL 的图层镜像处理方向；自动免翻转名单新增 `LottieAnimationView` 和 `RCTRootView`。YYLabel 适配移除了测量尺寸时反复设置文本对齐的钩子。
+开启时，框架为未指定语义的窗口、导航容器和集合视图设置 LTR 语义，由图层负责镜像；文本控件使用 RTL 语义。关闭后撤销框架设置，不再改写全局 `UIAppearance`。文本对齐仅交换 Left 和 Right；`UITextView` 的左右边距从原始值计算。图层保留业务 3D 变换；`CABasicAnimation` 的水平和统一缩放支持嵌套动画组，不改写传入的动画对象。
+
+### 自定义规则和迁移
+
+**图层和动画：** 镜像期间 `layer.affineTransform` 读出业务变换，`layer.transform` 读出含镜像的实际矩阵。需要增量调整 3D 变换时，请保存业务矩阵，在它的基础上计算后再赋值，不要用读出的实际矩阵继续叠加。统一缩放 `transform.scale` 会拆成分轴动画，`animationForKey:` 可能返回 `CAAnimationGroup`，读取前请判断类型。
+
+父级 `WithAllDescendants` 优先于子视图配置。除此之外，实例显式设置优先于类级规则，类级规则优先于图片自动判断和内置策略。`UIImageView` 换图时不会清除显式设置，重新赋值 `AWERTLViewTypeAuto` 可恢复自动判断。自动命中的方向图仍可从 `awertl_viewType` 读到 `AWERTLViewTypeFlip`。
+
+```objc
+// 主线程创建页面前注册。第三方容器自行布局，子控件不再交换文本对齐和边距。
+[AWERTLWhiteListManager setAutomaticViewType:AWERTLViewTypeNormalWithAllDescendants
+                               forViewClass:MyNativeContainer.class];
+// 移除规则。运行时更改后，可对现有根视图调用 awertl_renewLayerTransformForceRecursively:YES。
+[AWERTLWhiteListManager setAutomaticViewType:AWERTLViewTypeAuto forViewClass:MyNativeContainer.class];
+```
+
+**Masonry 迁移：** 默认不再全局改写 `leading/trailing`。依赖旧版物理左右边约束的项目，在 Masonry 已加载、创建约束前调用一次 `[AWERTLMasonryAdaption awertl_load]`。这是进程级修改，关闭 RTL 不会撤销，不能按子树隔离。
 
 ## 什么是 RTL
 
@@ -149,4 +164,4 @@ UIView 提供一个 `awertl_viewType` 的属性，默认值为 `AWERTLViewTypeAu
 
 Q: 接入了一个已经用系统方案实现了 RTL 的第三方库，如何兼容？
 
-A: 如果此库提供整个页面 UI，建议通过单独的 UIWindow 使用该库，并设置 `window.awe_rtlviewType = AWERTLNormalWithAllDescendants`；如果此库提供零散的 UI 组件，建议添加组件类的 Catagory，并在其中重写 `- (AWERTLViewType)awertl_automaticViewType` 方法，告知 AWERTL 不处理相关的控件
+A: 整个页面已经适配时，设置 `window.awertl_viewType = AWERTLViewTypeNormalWithAllDescendants`。零散的组件可以在容器视图上设置同样的属性，或使用上面的类级规则。

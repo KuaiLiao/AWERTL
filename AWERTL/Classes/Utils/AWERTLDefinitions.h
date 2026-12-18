@@ -8,6 +8,7 @@
 #ifndef AWERTLDefinitions_h
 #define AWERTLDefinitions_h
 
+#import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 
 #ifndef btd_keywordify
@@ -34,17 +35,16 @@
 #endif
 #endif
 
-#define ALPSwizzle(class, oriMethod, newMethod) {Method originalMethod = class_getInstanceMethod(class, @selector(oriMethod));\
-Method swizzledMethod = class_getInstanceMethod(class, @selector(newMethod));\
-if (class_addMethod(class, @selector(oriMethod), method_getImplementation(swizzledMethod), method_getTypeEncoding(swizzledMethod))) {\
-class_replaceMethod(class, @selector(newMethod), method_getImplementation(originalMethod), method_getTypeEncoding(originalMethod));\
-} else {\
-method_exchangeImplementations(originalMethod, swizzledMethod);\
-}}
+// Implementation entry point for the legacy macros. Class methods use the metaclass.
+FOUNDATION_EXPORT void AWERTLSwizzleSelectors(Class target, SEL original, SEL replacement);
 
-#define ALPSwizzleClass(class, oriMethod, newMethod) {Method originalMethod = class_getClassMethod(class, @selector(oriMethod));\
-Method swizzledMethod = class_getClassMethod(class, @selector(newMethod));\
-method_exchangeImplementations(originalMethod, swizzledMethod);\
+// The replacement selector calls the original implementation after installation.
+#define ALPSwizzle(class, oriMethod, newMethod) { \
+    AWERTLSwizzleSelectors((class), @selector(oriMethod), @selector(newMethod)); \
+}
+
+#define ALPSwizzleClass(class, oriMethod, newMethod) { \
+    AWERTLSwizzleSelectors(object_getClass(class), @selector(oriMethod), @selector(newMethod)); \
 }
 
 #define ALPBase64Decode(str) [[NSString alloc] initWithData:[[NSData alloc] initWithBase64EncodedString:str options:0] encoding:NSUTF8StringEncoding]

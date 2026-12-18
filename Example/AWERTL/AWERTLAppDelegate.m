@@ -8,7 +8,13 @@
 
 #import "AWERTLAppDelegate.h"
 #import "AWERTLManager.h"
-#import <StoreKit/StoreKit.h>
+
+@interface AWERTLSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property (strong, nonatomic) UIWindow *window;
+@end
+
+@implementation AWERTLSceneDelegate
+@end
 
 @implementation AWERTLAppDelegate
 

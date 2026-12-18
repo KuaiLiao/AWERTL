@@ -6,78 +6,57 @@
 //
 
 #import "UITextView+AWERTL.h"
-#import "NSObject+AWERTLReloadBlock.h"
 #import "AWERTLDefinitions.h"
-#import "AWERTLManager.h"
+#import "AWERTLInternal.h"
+
+static UIEdgeInsets AWERTLInsets(UIEdgeInsets insets, BOOL rtl) {
+    return rtl ? UIEdgeInsetsMake(insets.top, insets.right, insets.bottom, insets.left) : insets;
+}
 
 @implementation UITextView (AWERTL)
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
     ALPSwizzle(self, setTextAlignment:, awertl_setTextAlignment:);
-    ALPSwizzle(self, setAttributedText:, awertl_setAttributedText:);
-    ALPSwizzle(self, initWithFrame:, awertl_initWithFrame:);
-    ALPSwizzle(self, initWithCoder:, awertl_initWithCoder:);
+    ALPSwizzle(self, initWithCoder:, initAWERTLWithCoder:);
     ALPSwizzle(self, setTextContainerInset:, awertl_setTextContainerInset:);
 }
 
-- (void)awertl_setTextContainerInset:(UIEdgeInsets)textContainerInset {
-    // Swap the left and right text container insets in RTL mode.
-    if ([AWERTLManager sharedInstance].enableRTL) {
-        CGFloat left = textContainerInset.left;
-        textContainerInset.left = textContainerInset.right;
-        textContainerInset.right = left;
-    }
-    [self awertl_setTextContainerInset:textContainerInset];
-}
-
-- (instancetype)awertl_initWithFrame:(CGRect)frame
+- (instancetype)initAWERTLWithCoder:(NSCoder *)coder
 {
-    [self awertl_initWithFrame:frame];
-    if (self) {
-        self.textAlignment = NSTextAlignmentLeft;
+    self = [self initAWERTLWithCoder:coder];
+    if (self && !objc_getAssociatedObject(self, @selector(awertl_setTextAlignment:))) {
+        self.textAlignment = self.textAlignment;
     }
     return self;
 }
 
-- (instancetype)awertl_initWithCoder:(NSCoder *)aDecoder
+- (void)awertl_setTextAlignment:(NSTextAlignment)alignment
 {
-    [self awertl_initWithCoder:aDecoder];
-    if (self) {
-        self.textAlignment = NSTextAlignmentLeft;
-    }
-    return self;
+    if (!objc_getAssociatedObject(self, @selector(awertl_setTextAlignment:))) [AWERTLManager.sharedInstance registerUIElement:self];
+    objc_setAssociatedObject(self, @selector(awertl_setTextAlignment:), @(alignment), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self awertl_setTextAlignment:AWERTLTextAlignment(alignment, AWERTLShouldAdapt(self))];
 }
 
-- (void)awertl_setTextAlignment:(NSTextAlignment)textAlignment
+- (void)awertl_applyTextDirection:(BOOL)rtl
 {
-    @weakify(self);
-    [self awertl_addReloadBlockForKey:@"alignment" andExecuteIt:^{
-        @strongify(self);
-        if ([AWERTLManager sharedInstance].enableRTL) {
-            if (textAlignment == NSTextAlignmentCenter) {
-                [self awertl_setTextAlignment:textAlignment];
-            } else if (textAlignment == NSTextAlignmentRight) {
-                [self awertl_setTextAlignment:NSTextAlignmentLeft];
-            } else {
-                [self awertl_setTextAlignment:NSTextAlignmentRight];
-            }
-        } else {
-            [self awertl_setTextAlignment:textAlignment];
-        }
-    }];
+    NSNumber *original = objc_getAssociatedObject(self, @selector(awertl_setTextAlignment:));
+    if (original) {
+        NSTextAlignment target = AWERTLTextAlignment(original.integerValue, rtl);
+        if (self.textAlignment != target) [self awertl_setTextAlignment:target];
+    }
+    NSValue *value = objc_getAssociatedObject(self, @selector(awertl_setTextContainerInset:));
+    if (value) {
+        UIEdgeInsets target = AWERTLInsets(value.UIEdgeInsetsValue, rtl);
+        if (!UIEdgeInsetsEqualToEdgeInsets(self.textContainerInset, target)) [self awertl_setTextContainerInset:target];
+    }
 }
 
-- (void)awertl_setAttributedText:(NSAttributedString *)attributedText
+- (void)awertl_setTextContainerInset:(UIEdgeInsets)insets
 {
-    [self awertl_setAttributedText:attributedText];
-    if (self.textAlignment == NSTextAlignmentNatural) {
-        self.textAlignment = NSTextAlignmentLeft;
-    } else {
-        /// Call the original implementation via awertl_setTextAlignment to avoid repeated alignment conversion.
-        [self awertl_setTextAlignment:self.textAlignment];
-    }
+    if (!objc_getAssociatedObject(self, @selector(awertl_setTextContainerInset:))) [AWERTLManager.sharedInstance registerUIElement:self];
+    objc_setAssociatedObject(self, @selector(awertl_setTextContainerInset:), [NSValue valueWithUIEdgeInsets:insets], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self awertl_setTextContainerInset:AWERTLInsets(insets, AWERTLShouldAdapt(self))];
 }
 
 @end

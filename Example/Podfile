@@ -1,3 +1,4 @@
+platform :ios, '15.0'
 use_frameworks!
 
 target 'AWERTL_Example' do
@@ -5,7 +6,5 @@ target 'AWERTL_Example' do
 
   target 'AWERTL_Tests' do
     inherit! :search_paths
-
-    
   end
 end

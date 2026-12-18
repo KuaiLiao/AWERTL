@@ -9,6 +9,7 @@
 #import "UIView+AWERTL.h"
 #import "AWERTLDefinitions.h"
 #import "AWERTLManager.h"
+#import "AWERTLInternal.h"
 
 @implementation SFSafariViewController (AWERTL)
 
@@ -95,13 +96,12 @@
 // Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
-    ALPSwizzle(self, loadView, alp_act_loadView);
+    ALPSwizzle(self, loadView, awertl_navigationLoadView);
 }
 
-- (void)alp_act_loadView {
-    [self alp_act_loadView];
-    /// Required to prevent gesture issues when both the system and the app use Arabic.
-    self.view.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
+- (void)awertl_navigationLoadView {
+    [self awertl_navigationLoadView];
+    [self.view awertl_manageNavigationSemantics];
 }
 
 @end
