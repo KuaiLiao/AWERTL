@@ -5,6 +5,7 @@
 
 @import XCTest;
 #import "AWERTLManager.h"
+#import "AWERTLDefinitions.h"
 #import "NSString+AWERTL.h"
 #import "UIImage+AWERTL.h"
 #import "UIImageView+AWERTL.h"
@@ -37,6 +38,31 @@
 @end
 @implementation AWERTLReentrantHook
 - (NSInteger)score { return 1; }
+@end
+
+@interface AWERTLLegacyHookBase : NSObject
+- (NSInteger)valueForHook;
+- (NSInteger)replacementValueForHook;
+- (double)mismatchedValueForHook;
++ (NSInteger)valueForHook;
+@end
+@implementation AWERTLLegacyHookBase
+- (NSInteger)valueForHook { return 10; }
+- (NSInteger)replacementValueForHook { return 20; }
+- (double)mismatchedValueForHook { return 0.5; }
++ (NSInteger)valueForHook { return 30; }
+@end
+
+@interface AWERTLLegacyHookChild : AWERTLLegacyHookBase
++ (NSInteger)replacementValueForHook;
+@end
+@implementation AWERTLLegacyHookChild
++ (NSInteger)replacementValueForHook { return [self replacementValueForHook] + 5; }
+@end
+
+@interface AWERTLLegacyHookInvalid : AWERTLLegacyHookBase
+@end
+@implementation AWERTLLegacyHookInvalid
 @end
 
 static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
@@ -201,6 +227,36 @@ static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
     XCTAssertFalse(AWERTLSwizzle(NSObject.class, @selector(textAlignment), getter, unexpected));
     XCTAssertFalse(AWERTLSwizzle(UILabel.class, @selector(setTextAlignment:), getter, unexpected));
     XCTAssertFalse(called);
+}
+
+- (void)testLegacyInstanceMacroInstallsInheritedPairOnce {
+    ALPSwizzle(AWERTLLegacyHookChild.class, valueForHook, replacementValueForHook);
+    ALPSwizzle(AWERTLLegacyHookChild.class, valueForHook, replacementValueForHook);
+    XCTAssertEqual([AWERTLLegacyHookChild new].valueForHook, 20);
+    XCTAssertEqual([AWERTLLegacyHookChild new].replacementValueForHook, 10);
+    XCTAssertEqual([AWERTLLegacyHookBase new].valueForHook, 10);
+    XCTAssertEqual([AWERTLLegacyHookBase new].replacementValueForHook, 20);
+}
+
+- (void)testLegacyClassMacroCallsOriginalWithoutChangingSuperclass {
+    ALPSwizzleClass(AWERTLLegacyHookChild.class, valueForHook, replacementValueForHook);
+    XCTAssertEqual([AWERTLLegacyHookChild valueForHook], 35);
+    XCTAssertEqual([AWERTLLegacyHookChild replacementValueForHook], 30);
+    // Check the IMP before calling it, since a leaked hook would recurse on the base class.
+    XCTAssertNotEqual(class_getMethodImplementation(object_getClass(AWERTLLegacyHookBase.class), @selector(valueForHook)),
+                      class_getMethodImplementation(object_getClass(AWERTLLegacyHookChild.class), @selector(valueForHook)));
+    ALPSwizzleClass(AWERTLLegacyHookChild.class, valueForHook, replacementValueForHook);
+    XCTAssertEqual([AWERTLLegacyHookChild valueForHook], 35);
+}
+
+- (void)testLegacyMacroRejectsIncompatibleSelectorsWithoutReservingThem {
+    Class target = AWERTLLegacyHookInvalid.class;
+    SEL original = @selector(valueForHook);
+    IMP before = class_getMethodImplementation(target, original);
+    ALPSwizzle(target, valueForHook, mismatchedValueForHook);
+    XCTAssertEqual(class_getMethodImplementation(target, original), before);
+    ALPSwizzle(target, valueForHook, replacementValueForHook);
+    XCTAssertEqual([AWERTLLegacyHookInvalid new].valueForHook, 20);
 }
 
 - (void)testOptionalLabelHookInstallsOnceAndDoesNotChangeSuperclass {
