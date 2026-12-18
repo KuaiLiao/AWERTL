@@ -66,9 +66,14 @@
 
 - (AWERTLViewType)awertl_viewType
 {
-    AWERTLViewType type = [objc_getAssociatedObject(self, _cmd) integerValue];
-    if (type == AWERTLViewTypeAuto) type = [AWERTLWhiteListManager awertl_ruleForClass:self.class];
+    AWERTLViewType type = [self awertl_configuredViewType];
     return type == AWERTLViewTypeAuto ? [self awertl_defaultViewType] : type;
+}
+
+- (AWERTLViewType)awertl_configuredViewType
+{
+    AWERTLViewType type = [objc_getAssociatedObject(self, @selector(awertl_viewType)) integerValue];
+    return type == AWERTLViewTypeAuto ? [AWERTLWhiteListManager awertl_ruleForClass:self.class] : type;
 }
 
 - (AWERTLViewType)awertl_defaultViewType
@@ -152,6 +157,7 @@
         }
     }
     if (current == target) return;
+    if (!self.window && !owned) [AWERTLManager.sharedInstance registerUIElement:self];
     objc_setAssociatedObject(self, _cmd, target == UISemanticContentAttributeUnspecified ? nil : @(target), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     self.semanticContentAttribute = target;
 }

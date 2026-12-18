@@ -109,7 +109,7 @@ static CAAnimation *AWERTLReflectAnimation(CAAnimation *animation) {
     if (!base) objc_setAssociatedObject(self, &AWERTLLogicalTransformKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    self.transform = transform;
+    [self awertl_applyLogicalTransform:transform base:base];
     [CATransaction commit];
     if ((originTransform.a == -1) == (awertl_basicTransform.a == -1)) return;
     for (NSString *key in self.animationKeys) {
@@ -138,6 +138,13 @@ static CAAnimation *AWERTLReflectAnimation(CAAnimation *animation) {
 - (void)awertl_setTransform:(CATransform3D)transform
 {
     NSValue *base = objc_getAssociatedObject(self, @selector(awertl_basicTransform));
+    // Unlike affineTransform, the public 3D getter exposes the physical model matrix.
+    if (base && CATransform3DEqualToTransform(transform, self.transform)) return;
+    [self awertl_applyLogicalTransform:transform base:base];
+}
+
+- (void)awertl_applyLogicalTransform:(CATransform3D)transform base:(NSValue *)base
+{
     if (base) {
         objc_setAssociatedObject(self, &AWERTLLogicalTransformKey, [NSValue valueWithCATransform3D:transform], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         transform = CATransform3DConcat(CATransform3DMakeAffineTransform(base.CGAffineTransformValue), transform);
@@ -147,8 +154,9 @@ static CAAnimation *AWERTLReflectAnimation(CAAnimation *animation) {
 
 - (void)awertl_setAffineTransform:(CGAffineTransform)m
 {
-    if (objc_getAssociatedObject(self, @selector(awertl_basicTransform))) {
-        self.transform = CATransform3DMakeAffineTransform(m);
+    NSValue *base = objc_getAssociatedObject(self, @selector(awertl_basicTransform));
+    if (base) {
+        [self awertl_applyLogicalTransform:CATransform3DMakeAffineTransform(m) base:base];
     } else {
         [self awertl_setAffineTransform:m];
     }

@@ -13,6 +13,7 @@
 @interface AWERTLManager ()
 
 @property (nonatomic, strong) NSHashTable<id> *registeredUIElements;
+@property (nonatomic) NSUInteger directionRequest;
 
 @end
 
@@ -51,10 +52,25 @@
 
 - (void)setEnableRTL:(BOOL)enableRTL
 {
+    // Even a main-thread no-op supersedes an earlier queued request.
+    NSUInteger request;
+    @synchronized (self) {
+        request = ++_directionRequest;
+    }
     if (![NSThread isMainThread]) {
-        dispatch_async(dispatch_get_main_queue(), ^{ self.enableRTL = enableRTL; });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            @synchronized (self) {
+                if (request != self->_directionRequest) return;
+            }
+            [self awertl_applyDirection:enableRTL];
+        });
         return;
     }
+    [self awertl_applyDirection:enableRTL];
+}
+
+- (void)awertl_applyDirection:(BOOL)enableRTL
+{
     if (enableRTL == _enableRTL) {
         return;
     }

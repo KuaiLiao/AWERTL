@@ -54,10 +54,19 @@
 
 - (AWERTLViewType)awertl_defaultViewType
 {
-    UIImage *image = self.highlighted && self.highlightedImage ? self.highlightedImage : self.image;
-    NSString *name = image.awertl_imageName;
-    BOOL flip = (name && [AWERTLManager.sharedInstance shouldFlipImageWithName:name]) || image.flipsForRightToLeftLayoutDirection;
-    return flip ? AWERTLViewTypeFlip : AWERTLViewTypeAuto;
+    return [objc_getAssociatedObject(self, _cmd) boolValue] ? AWERTLViewTypeFlip : AWERTLViewTypeAuto;
+}
+
+- (void)awertl_updateCalculatedViewType
+{
+    // A policy delegate may read awertl_viewType. Keep property reads free of callbacks.
+    if (self.awertl_configuredViewType == AWERTLViewTypeAuto) {
+        UIImage *image = self.highlighted && self.highlightedImage ? self.highlightedImage : self.image;
+        NSString *name = image.awertl_imageName;
+        BOOL flip = (name && [AWERTLManager.sharedInstance shouldFlipImageWithName:name]) || image.flipsForRightToLeftLayoutDirection;
+        objc_setAssociatedObject(self, @selector(awertl_defaultViewType), flip ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [super awertl_updateCalculatedViewType];
 }
 
 @end

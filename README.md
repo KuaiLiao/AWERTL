@@ -38,11 +38,13 @@ view.lm_awt_forceFlip_no_calculate = YES;
 UIImage *originalImage = imageView.awerl_origin_image;
 ```
 
-在主线程设置 `enableRTL` 会同步刷新；后台写入会异步转到主线程。通过 `awertl_addReloadBlockForKey:andExecuteIt:` 注册的对象使用弱引用并去重，包括离屏视图和普通 `NSObject`。对象本身持有回调，请避免在块内强引用它；用 `awertl_removeReloadBlockForKey:` 移除指定回调。
+在主线程设置 `enableRTL` 会同步刷新；后台写入会异步转到主线程，执行前已有更新的写入时会跳过旧请求。通过 `awertl_addReloadBlockForKey:andExecuteIt:` 注册的对象使用弱引用并去重，包括离屏视图和普通 `NSObject`。对象本身持有回调，请避免在块内强引用它；用 `awertl_removeReloadBlockForKey:` 移除指定回调。
 
 开启时，框架为未指定语义的窗口、导航容器和集合视图设置 LTR 语义，由图层负责镜像；文本控件使用 RTL 语义。关闭后撤销框架设置，不再改写全局 `UIAppearance`。文本对齐仅交换 Left 和 Right；`UITextView` 的左右边距从原始值计算。图层保留业务 3D 变换；`CABasicAnimation` 的水平和统一缩放支持嵌套动画组，不改写传入的动画对象。
 
 ### 自定义规则和迁移
+
+**图层和动画：** 镜像期间 `layer.affineTransform` 读出业务变换，`layer.transform` 读出含镜像的实际矩阵。需要增量调整 3D 变换时，请保存业务矩阵，在它的基础上计算后再赋值，不要用读出的实际矩阵继续叠加。统一缩放 `transform.scale` 会拆成分轴动画，`animationForKey:` 可能返回 `CAAnimationGroup`，读取前请判断类型。
 
 父级 `WithAllDescendants` 优先于子视图配置。除此之外，实例显式设置优先于类级规则，类级规则优先于图片自动判断和内置策略。`UIImageView` 换图时不会清除显式设置，重新赋值 `AWERTLViewTypeAuto` 可恢复自动判断。自动命中的方向图仍可从 `awertl_viewType` 读到 `AWERTLViewTypeFlip`。
 

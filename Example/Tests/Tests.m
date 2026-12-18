@@ -32,6 +32,13 @@
 @implementation AWERTLHookChild
 @end
 
+@interface AWERTLReentrantHook : NSObject
+- (NSInteger)score;
+@end
+@implementation AWERTLReentrantHook
+- (NSInteger)score { return 1; }
+@end
+
 static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
     SEL selector = @selector(score);
     typedef NSInteger (*Score)(id, SEL);
@@ -48,8 +55,19 @@ static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
 @end
 
 @interface YYLabel : AWERTLTestLabelBase
+@property (nonatomic) BOOL ignoreCommonProperties;
+- (void)setTextLayout:(NSNumber *)alignment;
+- (void)setAttributedText:(NSAttributedString *)text;
 @end
 @implementation YYLabel
+// YYLabel refreshes its backing ivar from the content without going through the setter.
+- (void)setTextLayout:(NSNumber *)alignment {
+    if (!self.ignoreCommonProperties) [super setTextAlignment:alignment.integerValue];
+}
+- (void)setAttributedText:(NSAttributedString *)text {
+    NSParagraphStyle *style = [text attribute:NSParagraphStyleAttributeName atIndex:0 effectiveRange:NULL];
+    if (!self.ignoreCommonProperties) [super setTextAlignment:style.alignment];
+}
 @end
 
 @interface TTTAttributedLabel : UILabel
@@ -65,11 +83,16 @@ static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
 // 用可切换的代理验证动态图片决策，以及代理释放后的名单回退。
 @interface AWERTLTestImageDelegate : NSObject <AWERTLManagerDelegate>
 @property (nonatomic, assign) BOOL shouldFlip;
+@property (nonatomic, weak) UIImageView *observedView;
+@property (nonatomic) NSUInteger calls;
 @end
 
 @implementation AWERTLTestImageDelegate
 - (BOOL)AWERTLManager:(AWERTLManager *)manager shouldFlipImageWithName:(NSString *)name
 {
+    if (self.observedView && ++self.calls == 1) {
+        (void)self.observedView.awertl_viewType;
+    }
     return self.shouldFlip && [name isEqualToString:@"arrow"];
 }
 @end
@@ -78,6 +101,66 @@ static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
 @end
 
 @implementation Tests
+
+- (void)testImagePolicyMayReadViewTypeWithoutReenteringDelegate {
+    UIImageView *view = [UIImageView new];
+    AWERTLTestImageDelegate *delegate = [AWERTLTestImageDelegate new];
+    delegate.observedView = view;
+    delegate.shouldFlip = YES;
+    AWERTLManager.sharedInstance.delegate = delegate;
+    UIImage *image = [UIImage new];
+    image.awertl_imageName = @"arrow";
+    view.image = image;
+    XCTAssertEqual(view.awertl_viewType, AWERTLViewTypeFlip);
+    XCTAssertEqual(delegate.calls, 1u);
+}
+
+- (void)testImageInitializerTracksOriginalAndAutomaticFlip {
+    AWERTLManager.sharedInstance.flipImageNames = @[@"arrow"];
+    UIImage *image = [UIImage new];
+    image.awertl_imageName = @"arrow";
+    UIImageView *view = [[UIImageView alloc] initWithImage:image];
+    XCTAssertEqual(view.awerl_origin_image, image);
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    XCTAssertEqual(view.layer.awertl_basicTransform.a, -1);
+}
+
+- (void)testLatestMainThreadWriteSupersedesQueuedBackgroundDirection {
+    AWERTLManager *manager = AWERTLManager.sharedInstance;
+    dispatch_semaphore_t queued = dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+        manager.enableRTL = YES;
+        dispatch_semaphore_signal(queued);
+    });
+    XCTAssertEqual(dispatch_semaphore_wait(queued, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)), 0);
+    manager.enableRTL = NO;
+    XCTestExpectation *drained = [self expectationWithDescription:@"main queue drained"];
+    dispatch_async(dispatch_get_main_queue(), ^{ [drained fulfill]; });
+    [self waitForExpectations:@[drained] timeout:3];
+    XCTAssertFalse(manager.enableRTL);
+}
+
+- (void)testTransformWritebackDoesNotApplyMirrorTwice {
+    CALayer *layer = [CALayer layer];
+    CATransform3D logical = CATransform3DMakeRotation(0.3, 0, 1, 0);
+    layer.transform = logical;
+    layer.awertl_basicTransform = CGAffineTransformMakeScale(-1, 1);
+    CATransform3D physical = layer.transform;
+    layer.transform = physical;
+    XCTAssertTrue(CATransform3DEqualToTransform(physical, layer.transform));
+    layer.awertl_basicTransform = CGAffineTransformIdentity;
+    XCTAssertTrue(CATransform3DEqualToTransform(logical, layer.transform));
+}
+
+- (void)testOffscreenCollectionRestoresSemanticsWithoutWindow {
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    UIView *root = [UIView new];
+    UICollectionView *view = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:[UICollectionViewFlowLayout new]];
+    [root addSubview:view];
+    XCTAssertEqual(view.semanticContentAttribute, UISemanticContentAttributeForceLeftToRight);
+    AWERTLManager.sharedInstance.enableRTL = NO;
+    XCTAssertEqual(view.semanticContentAttribute, UISemanticContentAttributeUnspecified);
+}
 
 - (void)testInheritedHookTracksLaterParentHook {
     XCTAssertTrue(AWERTLAddToScore(AWERTLHookChild.class, 3));
@@ -95,6 +178,19 @@ static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
     });
     XCTAssertEqual([AWERTLHookChild score], 7);
     XCTAssertEqual([AWERTLHookBase score], 2);
+}
+
+- (void)testHookReservesSelectorBeforeCallingFactory {
+    Class cls = AWERTLReentrantHook.class;
+    SEL sel = @selector(score);
+    Method prototype = class_getInstanceMethod(cls, sel);
+    XCTAssertFalse(AWERTLSwizzle(cls, sel, prototype, ^id(AWERTLOriginalIMP original) { return nil; }));
+    BOOL installed = AWERTLSwizzle(cls, sel, prototype, ^id(AWERTLOriginalIMP original) {
+        XCTAssertFalse(AWERTLAddToScore(cls, 10));
+        return ^NSInteger(id receiver) { return ((NSInteger (*)(id, SEL))original())(receiver, sel) + 2; };
+    });
+    XCTAssertTrue(installed);
+    XCTAssertEqual([AWERTLReentrantHook new].score, 3);
 }
 
 - (void)testHookRejectsMissingAndMismatchedMethods {
@@ -151,6 +247,47 @@ static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
         label.textAlignment = NSTextAlignmentRight;
     }
     XCTAssertNil(weakLabel);
+}
+
+- (void)testOptionalLabelLayoutReplacesPreviousLogicalAlignment {
+    [AWERTLYYTextAdaption awertl_load];
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    YYLabel *label = [YYLabel new];
+    label.textAlignment = NSTextAlignmentLeft;
+    [label setTextLayout:@(NSTextAlignmentRight)];
+    XCTAssertEqual(label.textAlignment, NSTextAlignmentLeft);
+    AWERTLManager.sharedInstance.enableRTL = NO;
+    XCTAssertEqual(label.textAlignment, NSTextAlignmentRight);
+    label.ignoreCommonProperties = YES;
+    [label setTextLayout:@(NSTextAlignmentCenter)];
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    XCTAssertEqual(label.textAlignment, NSTextAlignmentRight);
+}
+
+- (void)testOptionalLabelAttributedAlignmentIsNotOverwrittenOnReload {
+    [AWERTLYYTextAdaption awertl_load];
+    YYLabel *label = [YYLabel new];
+    label.textAlignment = NSTextAlignmentLeft;
+    NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+    style.alignment = NSTextAlignmentCenter;
+    [label setAttributedText:[[NSAttributedString alloc] initWithString:@"a" attributes:@{NSParagraphStyleAttributeName:style}]];
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    XCTAssertEqual(label.textAlignment, NSTextAlignmentCenter);
+}
+
+- (void)testOptionalLabelPreservesMixedParagraphAlignments {
+    [AWERTLYYTextAdaption awertl_load];
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    YYLabel *label = [YYLabel new];
+    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:@"a\nb"];
+    NSMutableParagraphStyle *left = [NSMutableParagraphStyle new];
+    left.alignment = NSTextAlignmentLeft;
+    NSMutableParagraphStyle *right = [NSMutableParagraphStyle new];
+    right.alignment = NSTextAlignmentRight;
+    [text addAttribute:NSParagraphStyleAttributeName value:left range:NSMakeRange(0, 2)];
+    [text addAttribute:NSParagraphStyleAttributeName value:right range:NSMakeRange(2, 1)];
+    [label setAttributedText:text];
+    XCTAssertEqual(label.textAlignment, NSTextAlignmentLeft);
 }
 
 - (void)testDetachedAutomaticImageFollowsDirectionChanges {

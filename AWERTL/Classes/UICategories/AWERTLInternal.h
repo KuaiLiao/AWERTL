@@ -7,6 +7,8 @@
 @end
 
 @interface UIView (AWERTLInternal)
+- (AWERTLViewType)awertl_configuredViewType;
+- (void)awertl_updateCalculatedViewType;
 - (AWERTLViewType)awertl_defaultViewType;
 - (void)awertl_applyTextDirection:(BOOL)rtl;
 - (void)awertl_manageNavigationSemantics;

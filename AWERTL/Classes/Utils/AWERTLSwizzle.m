@@ -23,17 +23,25 @@ BOOL AWERTLSwizzle(Class target, SEL selector, Method prototype, AWERTLHookFacto
             // An inherited implementation may itself be replaced later. Resolve it at call time.
             return class_getMethodImplementation(parent, selector);
         };
-        id block = factory(original);
-        if (!block) return NO;
-        IMP replacement = imp_implementationWithBlock(block);
-        @synchronized (publication) {
-            previous = class_replaceMethod(target, selector, replacement, method_getTypeEncoding(method));
-        }
+        // @synchronized is recursive, so reserve this selector before invoking the factory.
         if (!installed) {
             installed = [NSMutableSet set];
             objc_setAssociatedObject(target, &AWERTLInstalledHooksKey, installed, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         [installed addObject:name];
-        return YES;
+        BOOL success = NO;
+        @try {
+            id block = factory(original);
+            if (!block) return NO;
+            IMP replacement = imp_implementationWithBlock(block);
+            if (!replacement) return NO;
+            @synchronized (publication) {
+                previous = class_replaceMethod(target, selector, replacement, method_getTypeEncoding(method));
+            }
+            success = YES;
+            return YES;
+        } @finally {
+            if (!success) [installed removeObject:name];
+        }
     }
 }
