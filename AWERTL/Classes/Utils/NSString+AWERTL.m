@@ -1,9 +1,9 @@
-//
-//  NSString+AWERTL.m
-//  Pods
-//
-//  Created by Tang Jian on 2019/5/23.
-//
+///
+///  NSString+AWERTL.m
+///  Pods
+///
+///  Created by Tang Jian on 2019/5/23.
+///
 
 #import "NSString+AWERTL.h"
 
@@ -37,7 +37,7 @@
 
 - (NSString *)awertl_FSIString
 {
-    // Wrap the content in FSI/PDI to isolate its first strong directional character from the surrounding text direction.
+    /// Wrap the content in FSI/PDI to isolate its first strong directional character from the surrounding text direction.
     return [NSString stringWithFormat:@"\u2068%@\u2069", self];
 }
 

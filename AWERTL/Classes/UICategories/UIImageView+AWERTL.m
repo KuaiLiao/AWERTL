@@ -1,9 +1,9 @@
-//
-//  UIImageView+AWERTL.m
-//  AWERTL
-//
-//  Created by ByteDance on 2018/12/6.
-//
+///
+///  UIImageView+AWERTL.m
+///  AWERTL
+///
+///  Created by ByteDance on 2018/12/6.
+///
 
 #import "UIImageView+AWERTL.h"
 #import "UIView+AWERTL.h"
@@ -12,9 +12,11 @@
 #import "AWERTLDefinitions.h"
 #import "AWERTLInternal.h"
 
+static char AWERTLImageNameKey;
+static char AWERTLHighlightedImageNameKey;
+
 @implementation UIImageView (AWERTL)
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
     ALPSwizzle(self, setImage:, awertl_setImage:);
@@ -24,17 +26,21 @@
 
 - (void)awertl_setImage:(UIImage *)image
 {
-    // Store the input image so callers can access the original, unmirrored image.
     self.awerl_origin_image = image;
+    /// 名称属于本次赋值；共享 UIImage 后续改名不应改变其他视图已有的策略。
+    NSString *name = image.awertl_imageName;
+    objc_setAssociatedObject(self, &AWERTLImageNameKey, name, OBJC_ASSOCIATION_COPY_NONATOMIC);
     [self awertl_setImage:image];
-    if (!self.window && image) [AWERTLManager.sharedInstance registerUIElement:self];
+    if (name || (image && !self.window)) [AWERTLManager.sharedInstance registerUIElement:self];
     [self awertl_renewLayerTransformForceRecursively:NO];
 }
 
 - (void)awertl_setHighlightedImage:(UIImage *)image
 {
+    NSString *name = image.awertl_imageName;
+    objc_setAssociatedObject(self, &AWERTLHighlightedImageNameKey, name, OBJC_ASSOCIATION_COPY_NONATOMIC);
     [self awertl_setHighlightedImage:image];
-    if (!self.window && image) [AWERTLManager.sharedInstance registerUIElement:self];
+    if (name || (image && !self.window)) [AWERTLManager.sharedInstance registerUIElement:self];
     if (self.highlighted) [self awertl_renewLayerTransformForceRecursively:NO];
 }
 
@@ -59,10 +65,11 @@
 
 - (void)awertl_updateCalculatedViewType
 {
-    // A policy delegate may read awertl_viewType. Keep property reads free of callbacks.
+    /// 代理可以读取 awertl_viewType；在更新阶段计算图片策略，避免 getter 调用代理导致递归。
     if (self.awertl_configuredViewType == AWERTLViewTypeAuto) {
-        UIImage *image = self.highlighted && self.highlightedImage ? self.highlightedImage : self.image;
-        NSString *name = image.awertl_imageName;
+        BOOL useHighlighted = self.highlighted && self.highlightedImage != nil;
+        UIImage *image = useHighlighted ? self.highlightedImage : self.image;
+        NSString *name = objc_getAssociatedObject(self, useHighlighted ? &AWERTLHighlightedImageNameKey : &AWERTLImageNameKey);
         BOOL flip = (name && [AWERTLManager.sharedInstance shouldFlipImageWithName:name]) || image.flipsForRightToLeftLayoutDirection;
         objc_setAssociatedObject(self, @selector(awertl_defaultViewType), flip ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }

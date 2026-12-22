@@ -1,9 +1,9 @@
-//
-//  UIView+AWERTL.m
-//  AWERTL
-//
-//  Created by ByteDance on 2018/9/10.
-//
+///
+///  UIView+AWERTL.m
+///  AWERTL
+///
+///  Created by ByteDance on 2018/9/10.
+///
 
 #import "UIView+AWERTL.h"
 #import "CALayer+AWERTL.h"
@@ -22,7 +22,6 @@
 @implementation UIView (AWERTL)
 
 #pragma mark - Swizzle
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
     ALPSwizzle(self, didMoveToSuperview, awertl_didMoveToSuperview);
@@ -39,7 +38,7 @@
 - (void)awertl_didMoveToWindow
 {
     [self awertl_didMoveToWindow];
-    // A window covers its attached subtree. Detached roots must still be restorable.
+    /// 在窗口内由窗口统一刷新；脱离窗口的根视图仍需登记，以便关闭 RTL 时恢复。
     if (!self.window && !self.superview) {
         [[AWERTLManager sharedInstance] registerUIElement:self];
     }
@@ -110,7 +109,6 @@
     return type;
 }
 
-// Explicitly bypass parent-child mirroring cancellation; retain the extension library property name for caller compatibility.
 - (void)setLm_awt_forceFlip_no_calculate:(BOOL)lm_awt_forceFlip_no_calculate {
     objc_setAssociatedObject(self, @selector(lm_awt_forceFlip_no_calculate), @(lm_awt_forceFlip_no_calculate), OBJC_ASSOCIATION_RETAIN);
     if (!self.window) [[AWERTLManager sharedInstance] registerUIElement:self];
@@ -129,37 +127,43 @@
     [self awertl_updateSemantics:AWERTLShouldAdapt(self)];
 }
 
-- (void)awertl_updateSemantics:(BOOL)rtl
+- (BOOL)awertl_updateSemantics:(BOOL)rtl
 {
-    // Only own unspecified attributes, and relinquish ownership if the app overrides one.
+    /// 只接管 Unspecified，并记录框架写入值。业务改成不同值后让出所有权；同值写入无法区分。
     NSNumber *owned = objc_getAssociatedObject(self, _cmd);
-    BOOL nativeRoot = !rtl && AWERTLManager.sharedInstance.enableRTL && self.superview &&
-        self.awertl_calculatedViewType == AWERTLViewTypeNormalWithAllDescendants &&
-        self.superview.awertl_calculatedViewType != AWERTLViewTypeNormalWithAllDescendants;
-    if (!rtl && !nativeRoot && !owned) return;
+    BOOL native = !rtl && AWERTLManager.sharedInstance.enableRTL &&
+        self.awertl_calculatedViewType == AWERTLViewTypeNormalWithAllDescendants;
+    if (!rtl && !native && !owned) return NO;
     UISemanticContentAttribute current = self.semanticContentAttribute;
     if (owned && current != owned.integerValue) {
         objc_setAssociatedObject(self, _cmd, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         owned = nil;
     }
-    if (!owned && current != UISemanticContentAttributeUnspecified) return;
+    if (!owned && current != UISemanticContentAttributeUnspecified) return NO;
     UISemanticContentAttribute target = UISemanticContentAttributeUnspecified;
-    if (nativeRoot) {
-        // Do not inherit the mirrored window's physical LTR coordinate system.
-        target = UISemanticContentAttributeForceRightToLeft;
+    /// 布局方向须逐视图管理，仅在 UIWindow 强制 LTR 不能保证所有后代的方向一致。
+    /// 原生子树按 RTL 布局，内部显式 LTR 分支可继续向下传递；镜像容器则先按 LTR 排版。
+    if (native) {
+        BOOL insideNative = self.superview.awertl_calculatedViewType == AWERTLViewTypeNormalWithAllDescendants;
+        target = insideNative && self.superview.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionLeftToRight
+            ? UISemanticContentAttributeForceLeftToRight : UISemanticContentAttributeForceRightToLeft;
     } else if (rtl) {
         if ([self isKindOfClass:UILabel.class] || [self isKindOfClass:UITextView.class] ||
             [self isKindOfClass:UITextField.class] || [self isKindOfClass:UIDatePicker.class]) {
+            /// 文本的书写方向与外层布局的物理坐标分开管理。
             target = UISemanticContentAttributeForceRightToLeft;
-        } else if ([self isKindOfClass:UIWindow.class] || [self isKindOfClass:UICollectionView.class] ||
+        } else if (self.awertl_calculatedViewType == AWERTLViewTypeFlip ||
+                   self.awertl_calculatedViewType == AWERTLViewTypeFlipWithAllDescendants ||
+                   [self isKindOfClass:UIWindow.class] || [self isKindOfClass:UICollectionView.class] ||
                    [self isKindOfClass:UISearchBar.class] || objc_getAssociatedObject(self, @selector(awertl_manageNavigationSemantics))) {
             target = UISemanticContentAttributeForceLeftToRight;
         }
     }
-    if (current == target) return;
+    if (current == target) return NO;
     if (!self.window && !owned) [AWERTLManager.sharedInstance registerUIElement:self];
     objc_setAssociatedObject(self, _cmd, target == UISemanticContentAttributeUnspecified ? nil : @(target), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     self.semanticContentAttribute = target;
+    return YES;
 }
 
 - (void)awertl_applyTextDirection:(BOOL)rtl
@@ -175,6 +179,8 @@
     AWERTLViewType superViewCalculatedViewType = [self.superview awertl_calculatedViewType];
     BOOL shouldFlipCurrentView = updatedViewType == AWERTLViewTypeFlip || updatedViewType == AWERTLViewTypeFlipWithAllDescendants;
     BOOL shouldFlipSuperview = superViewCalculatedViewType == AWERTLViewTypeFlip || superViewCalculatedViewType == AWERTLViewTypeFlipWithAllDescendants;
+    /// 类型表示相对屏幕的目标方向。父子目标不同时才额外反射；相同则继承祖先已有的反射。
+    /// 因而文本/普通图片的位置随容器镜像，内容本身通过一次反射抵消保持正向。
     BOOL shouldSetFlipTransform = shouldFlipSuperview ^ shouldFlipCurrentView;
     if (self.lm_awt_forceFlip_no_calculate && superViewCalculatedViewType != AWERTLViewTypeNormalWithAllDescendants &&
         superViewCalculatedViewType != AWERTLViewTypeFlipWithAllDescendants) {
@@ -187,9 +193,11 @@
     }
     
     BOOL adapt = AWERTLShouldAdapt(self);
-    [self awertl_updateSemantics:adapt];
+    BOOL semanticsChanged = [self awertl_updateSemantics:adapt];
     [self awertl_applyTextDirection:adapt];
-    if (updatedViewType != self.awertl_lastType || forceRecursively) {
+    /// 同类型的原生容器也可能有不同方向：移动子树时，语义变化必须继续传给后代。
+    BOOL nativeDirectionChanged = semanticsChanged && updatedViewType == AWERTLViewTypeNormalWithAllDescendants;
+    if (updatedViewType != self.awertl_lastType || nativeDirectionChanged || forceRecursively) {
         [self.subviews enumerateObjectsUsingBlock:^(__kindof UIView * _Nonnull obj, NSUInteger idx, BOOL * _Nonnull stop) {
             [obj awertl_renewLayerTransformForceRecursively:forceRecursively];
         }];
@@ -206,6 +214,7 @@
     }
     
     AWERTLViewType superViewCalculatedType = self.superview.awertl_calculatedViewType;
+    /// WithAllDescendants 是整棵子树的边界，覆盖后代实例/类规则；其余情况才单独决定方向。
     if (superViewCalculatedType == AWERTLViewTypeFlipWithAllDescendants || superViewCalculatedType == AWERTLViewTypeNormalWithAllDescendants || rtlType == AWERTLViewTypeInherit) {
         self.awertl_calculatedViewType = self.superview ? superViewCalculatedType : AWERTLViewTypeNormal;
     } else {

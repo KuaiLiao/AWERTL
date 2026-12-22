@@ -1,9 +1,9 @@
-//
-//  AWERTLYYTextAdaption.m
-//  Pods
-//
-//  Created by ByteDance on 2018/12/9.
-//
+///
+///  AWERTLYYTextAdaption.m
+///  Pods
+///
+///  Created by ByteDance on 2018/12/9.
+///
 
 #import "YYLabel+AWERTL.h"
 #import "AWERTLSwizzle.h"
@@ -28,7 +28,6 @@ static BOOL AWERTLHasMixedParagraphStyles(NSAttributedString *text) {
 
 @implementation AWERTLYYTextAdaption
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
     Class cls = NSClassFromString(@"YYLabel");
@@ -54,7 +53,7 @@ static BOOL AWERTLHasMixedParagraphStyles(NSAttributedString *text) {
     });
     if (!installed) return;
 
-    // Both content setters can change the alignment ivar without calling setTextAlignment:.
+    /// Both content setters can change the alignment ivar without calling setTextAlignment:.
     Method getter = class_getInstanceMethod(cls, @selector(textAlignment));
     Method prototype = class_getInstanceMethod(UILabel.class, @selector(textAlignment));
     if (!getter || strcmp(method_getTypeEncoding(getter), method_getTypeEncoding(prototype)) != 0) return;

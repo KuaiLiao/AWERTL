@@ -1,9 +1,9 @@
-//
-//  NSObject+AWERTLReloadBlock.m
-//  AWERTL
-//
-//  Created by Xiong Dian on 2018/12/6.
-//
+///
+///  NSObject+AWERTLReloadBlock.m
+///  AWERTL
+///
+///  Created by Xiong Dian on 2018/12/6.
+///
 
 #import "NSObject+AWERTLReloadBlock.h"
 #import <objc/runtime.h>
@@ -49,6 +49,7 @@
 
 - (void)awertl_performReload
 {
+    /// 回调可增删其他 key，执行快照而非持锁遍历可变字典。
     NSArray *blocks;
     @synchronized (self) {
         blocks = self.awertl_reloadBlocks.allValues;

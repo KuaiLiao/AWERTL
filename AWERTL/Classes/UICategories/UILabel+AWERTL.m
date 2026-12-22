@@ -1,9 +1,9 @@
-//
-//  UILabel+AWERTL.m
-//  AWERTL
-//
-//  Created by ByteDance on 2018/12/6.
-//
+///
+///  UILabel+AWERTL.m
+///  AWERTL
+///
+///  Created by ByteDance on 2018/12/6.
+///
 
 #import "UILabel+AWERTL.h"
 #import "AWERTLDefinitions.h"
@@ -21,13 +21,20 @@
 {
     self = [self initAWERTLWithCoder:coder];
     if (self && !objc_getAssociatedObject(self, @selector(awertl_setTextAlignment:))) {
-        self.textAlignment = self.textAlignment;
+        /// 第三方适配器可能把 Natural 显示为 Right；归档恢复时必须记录其未适配值。
+        self.textAlignment = [self awertl_unadaptedTextAlignment];
     }
     return self;
 }
 
+- (NSTextAlignment)awertl_unadaptedTextAlignment
+{
+    return self.textAlignment;
+}
+
 - (void)awertl_setTextAlignment:(NSTextAlignment)alignment
 {
+    /// 保存业务输入，显示值单独换算；方向切换不能再次翻转已经适配过的值。
     if (!objc_getAssociatedObject(self, @selector(awertl_setTextAlignment:))) [AWERTLManager.sharedInstance registerUIElement:self];
     objc_setAssociatedObject(self, @selector(awertl_setTextAlignment:), @(alignment), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [self awertl_setTextAlignment:AWERTLTextAlignment(alignment, AWERTLShouldAdapt(self) && [self shouldUseFlippedTextAlignment])];
@@ -38,7 +45,7 @@
     NSNumber *original = objc_getAssociatedObject(self, @selector(awertl_setTextAlignment:));
     if (original) {
         NSTextAlignment target = AWERTLTextAlignment(original.integerValue, rtl && [self shouldUseFlippedTextAlignment]);
-        if (self.textAlignment != target) [self awertl_setTextAlignment:target];
+        if ([self awertl_unadaptedTextAlignment] != target) [self awertl_setTextAlignment:target];
     }
 }
 
@@ -48,9 +55,9 @@
     static NSArray<NSString *> *whiteListClasses;
     static NSArray<NSString *> *superviewWhiteListClasses;
     dispatch_once(&onceToken, ^{
-        // UITextFieldLabel
+        /// UITextFieldLabel
         whiteListClasses = @[ALPBase64Decode(@"VUlUZXh0RmllbGRMYWJlbA==")];
-        // UIDatePickerContentView
+        /// UIDatePickerContentView
         superviewWhiteListClasses = @[ALPBase64Decode(@"VUlEYXRlUGlja2VyQ29udGVudFZpZXc=")];
     });
     for (NSString *className in whiteListClasses) {

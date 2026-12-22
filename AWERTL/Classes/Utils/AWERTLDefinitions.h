@@ -35,14 +35,21 @@
 #endif
 #endif
 
-// Implementation entry point for the legacy macros. Class methods use the metaclass.
+/// 交换两个方法的实现，供兼容宏调用。
+///
+/// 替换 selector 在安装后调用原实现。
+///
+/// - Parameter target: 目标类；交换类方法时传入元类。
+/// - Parameter original: 要替换的方法。
+/// - Parameter replacement: 提供替换实现的方法，须与原方法的类型编码相同。
 FOUNDATION_EXPORT void AWERTLSwizzleSelectors(Class target, SEL original, SEL replacement);
 
-// The replacement selector calls the original implementation after installation.
+/// 交换实例方法实现；newMethod 在安装后调用原实现。
 #define ALPSwizzle(class, oriMethod, newMethod) { \
     AWERTLSwizzleSelectors((class), @selector(oriMethod), @selector(newMethod)); \
 }
 
+/// 交换类方法实现；newMethod 在安装后调用原实现。
 #define ALPSwizzleClass(class, oriMethod, newMethod) { \
     AWERTLSwizzleSelectors(object_getClass(class), @selector(oriMethod), @selector(newMethod)); \
 }

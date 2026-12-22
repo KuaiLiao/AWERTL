@@ -17,7 +17,7 @@ static BOOL AWERTLInstallHook(Class target, SEL selector, SEL alias, Method prot
         NSMutableSet *installed = objc_getAssociatedObject(target, &AWERTLInstalledHooksKey);
         if ([installed containsObject:name] || (aliasName && [installed containsObject:aliasName])) return NO;
 
-        // The lock is recursive, so reserve selectors before invoking the installer.
+        /// 锁允许重入，调用安装器前先占用 selector；失败或抛异常时撤销占用。
         if (!installed) {
             installed = [NSMutableSet set];
             objc_setAssociatedObject(target, &AWERTLInstalledHooksKey, installed, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -40,7 +40,7 @@ static BOOL AWERTLInstallHook(Class target, SEL selector, SEL alias, Method prot
 BOOL AWERTLSwizzle(Class target, SEL selector, Method prototype, AWERTLHookFactory factory) {
     if (!factory) return NO;
     return AWERTLInstallHook(target, selector, NULL, prototype, ^BOOL(Method method, Method replacementMethod) {
-        // A caller can enter the replacement before class_replaceMethod returns its previous IMP.
+        /// 替换发布后可能立即被其他线程调用；用独立锁发布旧 IMP，避免读到半初始化状态。
         NSObject *publication = [NSObject new];
         __block IMP previous = NULL;
         Class parent = class_getSuperclass(target);
@@ -48,7 +48,7 @@ BOOL AWERTLSwizzle(Class target, SEL selector, Method prototype, AWERTLHookFacto
             @synchronized (publication) {
                 if (previous) return previous;
             }
-            // An inherited implementation may itself be replaced later. Resolve it at call time.
+            /// 没有本类旧实现时，动态查询父类，以兼容稍后安装的父类 Hook。
             return class_getMethodImplementation(parent, selector);
         };
         id block = factory(original);
@@ -65,7 +65,7 @@ BOOL AWERTLSwizzle(Class target, SEL selector, Method prototype, AWERTLHookFacto
 void AWERTLSwizzleSelectors(Class target, SEL original, SEL replacement) {
     if (!replacement) return;
     AWERTLInstallHook(target, original, replacement, NULL, ^BOOL(Method originalMethod, Method replacementMethod) {
-        // Materialize inherited methods on the target before exchanging their IMPs.
+        /// 先把继承方法实体化到目标类，避免交换 IMP 时误改父类行为。
         class_addMethod(target, original, method_getImplementation(originalMethod), method_getTypeEncoding(originalMethod));
         class_addMethod(target, replacement, method_getImplementation(replacementMethod), method_getTypeEncoding(replacementMethod));
         method_exchangeImplementations(class_getInstanceMethod(target, original), class_getInstanceMethod(target, replacement));

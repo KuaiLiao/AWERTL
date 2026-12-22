@@ -1,9 +1,9 @@
-//
-//  AWERTLWhiteListManager.m
-//  AWERTL
-//
-//  Created by ByteDanceon 2018/12/6.
-//
+///
+///  AWERTLWhiteListManager.m
+///  AWERTL
+///
+///  Created by ByteDanceon 2018/12/6.
+///
 
 #import "AWERTLWhiteListManager.h"
 #import <objc/runtime.h>
@@ -39,7 +39,6 @@ static AWERTLViewType AWERTLNormalView(id view, SEL selector) {
     return AWERTLViewTypeAuto;
 }
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
     NSArray *names = @[@"UILabel", @"UITextView", @"UITextField", @"WKWebView", @"UIImageView",
@@ -50,7 +49,7 @@ static AWERTLViewType AWERTLNormalView(id view, SEL selector) {
     const char *encoding = method_getTypeEncoding(class_getInstanceMethod(UIView.class, selector));
     for (NSString *name in names) {
         Class cls = NSClassFromString(name);
-        // Existing class implementations, including app-supplied overrides, win.
+        /// Existing class implementations, including app-supplied overrides, win.
         if (cls) class_addMethod(cls, selector, (IMP)AWERTLNormalView, encoding);
     }
 }

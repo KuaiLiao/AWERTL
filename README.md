@@ -9,6 +9,8 @@
 [AWERTLManager sharedInstance].enableRTL = YES;
 ```
 
+请在主线程配置 UI、图片策略和视图规则。`enableRTL` 只控制镜像和组件适配，不切换应用语言。`+load` 已自动安装适配，业务无需逐个调用 `awertl_load`。
+
 ## 扩展功能
 
 库通过 `AWERTLAutoLoad` 统一安装各类 RTL 适配，无需额外初始化。原有 `flipImageNames` 配置继续可用，也可以设置弱引用代理动态决定图片是否翻转。代理实现时，其返回值优先于图片名单；没有可用代理时回退到名单。
@@ -38,13 +40,56 @@ view.lm_awt_forceFlip_no_calculate = YES;
 UIImage *originalImage = imageView.awerl_origin_image;
 ```
 
+`UIImageView` 分别记录赋值时普通图片和高亮图片的名称。修改共享图片的 `awertl_imageName` 后，重新赋值才会使用新名称。RTL 开启期间，在主线程替换 `flipImageNames` 或 `delegate` 会刷新现有图片的镜像，不触发业务 reload 回调。名单按赋值时的内容复制。代理内部规则改变或弱引用代理自动释放后，可对根视图调用 `awertl_renewLayerTransformForceRecursively:YES` 立即重新判断。
+
 在主线程设置 `enableRTL` 会同步刷新；后台写入会异步转到主线程，执行前已有更新的写入时会跳过旧请求。通过 `awertl_addReloadBlockForKey:andExecuteIt:` 注册的对象使用弱引用并去重，包括离屏视图和普通 `NSObject`。对象本身持有回调，请避免在块内强引用它；用 `awertl_removeReloadBlockForKey:` 移除指定回调。
 
-开启时，框架为未指定语义的窗口、导航容器和集合视图设置 LTR 语义，由图层负责镜像；文本控件使用 RTL 语义。关闭后撤销框架设置，不再改写全局 `UIAppearance`。文本对齐仅交换 Left 和 Right；`UITextView` 的左右边距从原始值计算。图层保留业务 3D 变换；`CABasicAnimation` 的水平和统一缩放支持嵌套动画组，不改写传入的动画对象。
+开启时，框架为未指定语义的镜像视图、窗口、导航容器和集合视图设置 LTR 语义，由图层负责镜像。文本控件使用 RTL 语义。关闭后撤销框架设置，不改写全局 `UIAppearance`。文本对齐仅交换 Left 和 Right，`UITextView` 的左右边距从原始值计算。`TTTAttributedLabel` 在 RTL 下会将 Natural 显示为 Right。业务层应保存并传入原始对齐值，避免将显示值读出后直接重新赋值。
+
+### 原生 Auto Layout、Masonry 和 SnapKit
+
+普通镜像容器内可以使用 `left/right` 或 `leading/trailing`。例如，距容器 `leading` 16pt 的元素按 LTR 布局在左侧，镜像后显示在右侧。切换 `enableRTL` 无需重建约束。AWERTL 不改写布局约束，Masonry 和 SnapKit 仅是示例工程的测试依赖。
+
+历史代码在不同约束之间混用物理边与方向边、控件之间互相引用时，可以继续使用：
+
+```objc
+// icon 使用物理边；title 使用方向边引用 icon；button 再使用物理边引用 title。
+[icon mas_makeConstraints:^(MASConstraintMaker *make) {
+    make.left.equalTo(container.mas_left).offset(16);
+    make.top.equalTo(container).offset(8);
+    make.width.height.mas_equalTo(24);
+}];
+[title mas_makeConstraints:^(MASConstraintMaker *make) {
+    make.leading.equalTo(icon.mas_trailing).offset(8);
+    make.top.height.equalTo(icon);
+    make.width.mas_equalTo(80);
+}];
+[button mas_makeConstraints:^(MASConstraintMaker *make) {
+    make.left.equalTo(title.mas_right).offset(12);
+    make.top.height.equalTo(title);
+    make.width.mas_equalTo(40);
+}];
+```
+
+在框架管理方向的镜像容器内，上述元素先按 LTR 排列，再整体反射；图标和文字的内容保持正向，位置随容器移动。不同层级之间引用约束也遵循共同祖先的布局坐标，仍须满足 UIKit 的约束规则和共同祖先要求。
+
+**同一条约束的两端不能混用物理边和方向边**，例如 `make.left.equalTo(other.mas_leading)`。UIKit 会抛出 `NSInvalidArgumentException`，AWERTL 不会替换这些属性。应改成 `left = left` 或 `leading = leading`；元素间距使用 `left = right` 或 `leading = trailing`。旧 Masonry Hook 曾掩盖这类不合法的约束，升级时需要修正。
+
+需要由 UIKit 自行处理 RTL 的区域，将容器设为 `AWERTLViewTypeNormalWithAllDescendants`。此时内部 `leading/trailing` 和 SnapKit `directionalEdges` 随布局方向变化，`left/right` 和 `edges` 仍表示物理边。框架逐层设置未指定的语义；业务显式设置的方向优先。在镜像容器上直接强制 RTL 可能导致二次翻转。
+
+```objc
+// 普通旧页面保留默认策略，不要为了开启 RTL 而设为原生子树。
+[AWERTLManager sharedInstance].enableRTL = YES;
+
+// 仅将已经自行适配 RTL 的组件交给原生方向布局。
+nativeContainer.awertl_viewType = AWERTLViewTypeNormalWithAllDescendants;
+```
+
+`Normal` 只保证内容正向，位置仍可能被祖先镜像；它不等价于退出整棵子树的适配。业务显式 `semanticContentAttribute` 建议在开启 RTL 前设置，框架只接管未指定的值。接管后改为不同值也会保留，但同值写入无法识别为业务覆盖，关闭 RTL 时仍会恢复为未指定。跨镜像区域和原生区域的方向约束需要单独检查，不能把两侧当作同一个 LTR 容器。
 
 ### 自定义规则和迁移
 
-**图层和动画：** 镜像期间 `layer.affineTransform` 读出业务变换，`layer.transform` 读出含镜像的实际矩阵。需要增量调整 3D 变换时，请保存业务矩阵，在它的基础上计算后再赋值，不要用读出的实际矩阵继续叠加。统一缩放 `transform.scale` 会拆成分轴动画，`animationForKey:` 可能返回 `CAAnimationGroup`，读取前请判断类型。
+**图层和动画**  镜像期间 `layer.affineTransform` 读出业务变换，`layer.transform` 读出含镜像的实际矩阵。需要增量调整 3D 变换时，请保存业务矩阵，在它的基础上计算后再赋值，不要用读出的实际矩阵继续叠加。框架处理 `CABasicAnimation` 和数值型 `CAKeyframeAnimation` 的 `transform.scale.x` 与 `transform.scale`，支持嵌套动画组，不改写传入对象。统一缩放会拆成分轴动画，`animationForKey:` 可能返回 `CAAnimationGroup`，读取前请判断类型。
 
 父级 `WithAllDescendants` 优先于子视图配置。除此之外，实例显式设置优先于类级规则，类级规则优先于图片自动判断和内置策略。`UIImageView` 换图时不会清除显式设置，重新赋值 `AWERTLViewTypeAuto` 可恢复自动判断。自动命中的方向图仍可从 `awertl_viewType` 读到 `AWERTLViewTypeFlip`。
 
@@ -56,7 +101,15 @@ UIImage *originalImage = imageView.awerl_origin_image;
 [AWERTLWhiteListManager setAutomaticViewType:AWERTLViewTypeAuto forViewClass:MyNativeContainer.class];
 ```
 
-**Masonry 迁移：** 默认不再全局改写 `leading/trailing`。依赖旧版物理左右边约束的项目，在 Masonry 已加载、创建约束前调用一次 `[AWERTLMasonryAdaption awertl_load]`。这是进程级修改，关闭 RTL 不会撤销，不能按子树隔离。
+**Masonry 迁移**  已移除全局 Hook。请删除旧的 `Masonry+AWERTL.h` 导入和手动调用 `[AWERTLMasonryAdaption awertl_load]`。关闭 AWERTL 或进入原生 RTL 子树时，`leading/trailing` 及对应的 Margin 属性现在遵循 UIKit 的布局方向。若旧代码依赖固定的物理边，请显式使用 `left/right` 或 `leftMargin/rightMargin`。
+
+`awertl_renewLayerTransformForceRecursively:YES` 会重新计算整棵子树的策略、变换和文本方向，不执行 reload block，也不重建约束。用于类规则修改、代理内部状态变化或业务显式语义修改后的刷新。普通方向切换只需设置 `enableRTL`。
+
+### 回归测试
+
+在 `Example` 下执行 `pod install` 后，运行共享 Scheme `AWERTL-Example`。示例测试使用真实 Masonry 1.1.0 和 SnapKit 5.7.1；在已安装的 iOS 模拟器上分别使用 `-testLanguage en -testRegion US` 和 `-testLanguage ar -testRegion SA` 运行全量测试。
+
+测试覆盖物理边与方向边在不同约束中的混用、兄弟控件及嵌套跨层级引用、文本/图片内容反射抵消、Masonry/SnapKit 约束更新和重建、原生子树边界以及多次方向切换后的恢复。同时验证 UIKit 和 Masonry 会拒绝同一约束两端的物理/方向属性混用。显示位置通过坐标转换核对，不能只凭原始 `frame` 判断镜像效果。
 
 ## 什么是 RTL
 
@@ -99,9 +152,11 @@ AWERTL 使用 Window 镜像的方案来适配 RTL：
 2. 将`不可翻转的元素`再次以自身的 y-轴为对称轴翻转
 3. 细调各种组件，例如使文本右对齐等
 
+实现上，视图类型表示相对于屏幕的目标内容方向，只有父子目标不同时才在当前层加反射。布局阶段由 `UIView` 为普通镜像容器保持 LTR 语义，显示阶段由 `CALayer` 组合基础反射和业务变换。这样 Frame、原生约束和第三方布局共用一条镜像路径，无需分别 Hook 布局框架。文本书写方向与容器的布局方向分别管理。
+
 ![RTL](readme/rtl.png)
 
-原理很清晰，直接支持元素位置镜像和交互镜像，`AutoLayout` 或者 `Frame` 布局都 ok，该怎么写代码还是怎么写。
+Frame 和 Auto Layout 均可通过图层镜像适配位置；方向约束的混用规则和原生子树边界见上面的接入说明。
 
 关键的问题在于`不可翻转的元素`要如何判别？
 
@@ -133,34 +188,34 @@ UIView 提供一个 `awertl_viewType` 的属性，默认值为 `AWERTLViewTypeAu
 
 2. AWERTLViewTypeNormal
 
-    不管父元素的方案，强制正向。比如文本、普通图片、视频播放器
+    内容保持正向，例如文本、普通图片、视频播放器；位置仍受祖先镜像影响。父级 WithAllDescendants 策略优先。
     
     ![normal](readme/normal.png)
     
 3. AWERTLViewTypeFlip
 
-    不管父元素的方案，强制反向。比如带左右方向指示性的图片
+    内容镜像，例如带左右方向指示性的图片。父级 WithAllDescendants 策略优先。
     
     ![flip](readme/flip.png)
     
 4. AWERTLViewTypeNormalWithAllDescendants
 
-    不管父元素的方案，强制正向，同时强制所有的子元素全部正向。比如系统键盘
+    当前视图及全部后代保持正向，停止框架的文本适配，交给原生方向布局；适用于已自行适配 RTL 的组件。祖先的 WithAllDescendants 策略仍优先。
     
     ![normal_wad](readme/normal_wad.png)
     
 5. AWERTLViewTypeFlipWithAllDescendants
 
-    不管父元素的方案，强制反向，同时强制所有的子元素全部反向。在工程中暂无实例
+    当前视图及全部后代镜像，包括文本和图片，谨慎使用。祖先的 WithAllDescendants 策略仍优先。
     
     ![flip_wad](readme/flip_wad.png)
     
     
-## 一句话总结
-
-一般情况下，RTL 会自动适配；如果 RTL 下某个 UIView 反了，通过设置 view.awertl_viewType = AWERTLViewTypeNormal 即可修正
-
 ## FAQ
+
+Q: 项目里 left 和 leading 混用，需要恢复 Masonry Hook 吗？
+
+A: 框架管理的普通镜像容器内，不同合法约束的混用及控件交叉引用不需要 Hook。同一条约束的两端混用（如 left = leading）需要修正。原生子树和业务显式 RTL 区域保留 UIKit 的方向语义，不能承诺两种属性等价。
 
 Q: 接入了一个已经用系统方案实现了 RTL 的第三方库，如何兼容？
 

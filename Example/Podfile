@@ -6,5 +6,17 @@ target 'AWERTL_Example' do
 
   target 'AWERTL_Tests' do
     inherit! :search_paths
+    pod 'Masonry', '~> 1.1'
+    pod 'SnapKit', '~> 5.7'
+  end
+end
+
+# The layout test dependencies declare deployment targets older than iOS 15.
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    next unless target.name == 'Masonry' || target.name.start_with?('SnapKit')
+    target.build_configurations.each do |config|
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+    end
   end
 end

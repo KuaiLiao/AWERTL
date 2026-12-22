@@ -11,7 +11,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface UITextView (AWERTL)
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
+/// 由 AWERTLAutoLoad 自动安装适配；业务无需手动调用。
 + (void)awertl_load;
 
 @end

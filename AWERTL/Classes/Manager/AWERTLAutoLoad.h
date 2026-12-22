@@ -9,7 +9,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Install RTL adaptations automatically when the library is loaded, without requiring manual initialization by callers.
+/// 在库加载时自动安装 RTL 适配，无需业务手动初始化。
 @interface AWERTLAutoLoad : NSObject
 
 @end
