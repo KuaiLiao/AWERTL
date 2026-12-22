@@ -2,6 +2,10 @@
 #import "AWERTLManager.h"
 #import "AWERTLWhiteListManager.h"
 
+@interface UILabel (AWERTLInternal)
+- (NSTextAlignment)awertl_unadaptedTextAlignment;
+@end
+
 @interface AWERTLWhiteListManager (Internal)
 + (AWERTLViewType)awertl_ruleForClass:(Class)viewClass;
 @end

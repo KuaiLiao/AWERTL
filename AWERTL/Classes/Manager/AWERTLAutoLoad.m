@@ -9,6 +9,7 @@
 #import "AWERTLRemoteViewControllerAdaptor.h"
 #import "AWERTLWhiteListManager.h"
 #import "CALayer+AWERTL.h"
+#import "Masonry+AWERTL.h"
 #import "TTTAttributedLabel+LocalizationsPlus.h"
 #import "UIImageView+AWERTL.h"
 #import "UILabel+AWERTL.h"
@@ -21,10 +22,14 @@
 
 @implementation AWERTLAutoLoad
 
-// Install all adaptations through a single entry point that runs once, configuring system controllers before installing view and image hooks.
+// Install the legacy constraint mapping before the controller and view hooks.
 + (void)load {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
+        // 先归一化 Masonry 的 leading/trailing 约束方向，避免原生 RTL 布局
+        // 与窗口镜像叠加导致同一位置二次翻转。
+        [AWERTLMasonryAdaption awertl_load];
+
         [SFSafariViewController awertl_load];
         [SKCloudServiceSetupViewController awertl_load];
         [UIActivityViewController awertl_load];

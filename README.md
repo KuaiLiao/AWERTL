@@ -38,13 +38,15 @@ view.lm_awt_forceFlip_no_calculate = YES;
 UIImage *originalImage = imageView.awerl_origin_image;
 ```
 
+`UIImageView` 分别记录赋值时普通图片和高亮图片的名称。修改共享图片的 `awertl_imageName` 后，重新赋值才会使用新名称。RTL 开启期间，在主线程替换 `flipImageNames` 或 `delegate` 会刷新现有图片的镜像，不触发业务 reload 回调。名单按赋值时的内容复制。代理内部规则改变或弱引用代理自动释放后，可对根视图调用 `awertl_renewLayerTransformForceRecursively:YES` 立即重新判断。
+
 在主线程设置 `enableRTL` 会同步刷新；后台写入会异步转到主线程，执行前已有更新的写入时会跳过旧请求。通过 `awertl_addReloadBlockForKey:andExecuteIt:` 注册的对象使用弱引用并去重，包括离屏视图和普通 `NSObject`。对象本身持有回调，请避免在块内强引用它；用 `awertl_removeReloadBlockForKey:` 移除指定回调。
 
-开启时，框架为未指定语义的窗口、导航容器和集合视图设置 LTR 语义，由图层负责镜像；文本控件使用 RTL 语义。关闭后撤销框架设置，不再改写全局 `UIAppearance`。文本对齐仅交换 Left 和 Right；`UITextView` 的左右边距从原始值计算。图层保留业务 3D 变换；`CABasicAnimation` 的水平和统一缩放支持嵌套动画组，不改写传入的动画对象。
+开启时，框架为未指定语义的窗口、导航容器和集合视图设置 LTR 语义，由图层负责镜像。文本控件使用 RTL 语义。关闭后撤销框架设置，不改写全局 `UIAppearance`。文本对齐仅交换 Left 和 Right，`UITextView` 的左右边距从原始值计算。`TTTAttributedLabel` 在 RTL 下会将 Natural 显示为 Right。业务层应保存并传入原始对齐值，避免将显示值读出后直接重新赋值。
 
 ### 自定义规则和迁移
 
-**图层和动画：** 镜像期间 `layer.affineTransform` 读出业务变换，`layer.transform` 读出含镜像的实际矩阵。需要增量调整 3D 变换时，请保存业务矩阵，在它的基础上计算后再赋值，不要用读出的实际矩阵继续叠加。统一缩放 `transform.scale` 会拆成分轴动画，`animationForKey:` 可能返回 `CAAnimationGroup`，读取前请判断类型。
+**图层和动画**  镜像期间 `layer.affineTransform` 读出业务变换，`layer.transform` 读出含镜像的实际矩阵。需要增量调整 3D 变换时，请保存业务矩阵，在它的基础上计算后再赋值，不要用读出的实际矩阵继续叠加。框架处理 `CABasicAnimation` 和数值型 `CAKeyframeAnimation` 的 `transform.scale.x` 与 `transform.scale`，支持嵌套动画组，不改写传入对象。统一缩放会拆成分轴动画，`animationForKey:` 可能返回 `CAAnimationGroup`，读取前请判断类型。
 
 父级 `WithAllDescendants` 优先于子视图配置。除此之外，实例显式设置优先于类级规则，类级规则优先于图片自动判断和内置策略。`UIImageView` 换图时不会清除显式设置，重新赋值 `AWERTLViewTypeAuto` 可恢复自动判断。自动命中的方向图仍可从 `awertl_viewType` 读到 `AWERTLViewTypeFlip`。
 
@@ -56,7 +58,7 @@ UIImage *originalImage = imageView.awerl_origin_image;
 [AWERTLWhiteListManager setAutomaticViewType:AWERTLViewTypeAuto forViewClass:MyNativeContainer.class];
 ```
 
-**Masonry 迁移：** 默认不再全局改写 `leading/trailing`。依赖旧版物理左右边约束的项目，在 Masonry 已加载、创建约束前调用一次 `[AWERTLMasonryAdaption awertl_load]`。这是进程级修改，关闭 RTL 不会撤销，不能按子树隔离。
+**Masonry 兼容**  `AWERTLAutoLoad` 在 `+load` 中自动安装 Masonry hook。只要启动时已链接 Masonry，`leading/trailing` 和对应的 Margin 属性就按物理左右边处理，由窗口镜像决定最终位置。映射对整个进程生效，关闭 RTL 或设置原生子树都不会撤销。需要原生方向语义的局部布局可使用 UIKit 的方向锚点。未接入 Masonry 的项目无需添加依赖。如果运行中才加载 Masonry，需在加载后、首次创建约束前调用 `[AWERTLMasonryAdaption awertl_load]`。
 
 ## 什么是 RTL
 

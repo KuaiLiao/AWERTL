@@ -12,6 +12,9 @@
 #import "AWERTLDefinitions.h"
 #import "AWERTLInternal.h"
 
+static char AWERTLImageNameKey;
+static char AWERTLHighlightedImageNameKey;
+
 @implementation UIImageView (AWERTL)
 
 // Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
@@ -26,15 +29,20 @@
 {
     // Store the input image so callers can access the original, unmirrored image.
     self.awerl_origin_image = image;
+    // A shared UIImage may be named again before the next direction change.
+    NSString *name = image.awertl_imageName;
+    objc_setAssociatedObject(self, &AWERTLImageNameKey, name, OBJC_ASSOCIATION_COPY_NONATOMIC);
     [self awertl_setImage:image];
-    if (!self.window && image) [AWERTLManager.sharedInstance registerUIElement:self];
+    if (name || (image && !self.window)) [AWERTLManager.sharedInstance registerUIElement:self];
     [self awertl_renewLayerTransformForceRecursively:NO];
 }
 
 - (void)awertl_setHighlightedImage:(UIImage *)image
 {
+    NSString *name = image.awertl_imageName;
+    objc_setAssociatedObject(self, &AWERTLHighlightedImageNameKey, name, OBJC_ASSOCIATION_COPY_NONATOMIC);
     [self awertl_setHighlightedImage:image];
-    if (!self.window && image) [AWERTLManager.sharedInstance registerUIElement:self];
+    if (name || (image && !self.window)) [AWERTLManager.sharedInstance registerUIElement:self];
     if (self.highlighted) [self awertl_renewLayerTransformForceRecursively:NO];
 }
 
@@ -61,8 +69,9 @@
 {
     // A policy delegate may read awertl_viewType. Keep property reads free of callbacks.
     if (self.awertl_configuredViewType == AWERTLViewTypeAuto) {
-        UIImage *image = self.highlighted && self.highlightedImage ? self.highlightedImage : self.image;
-        NSString *name = image.awertl_imageName;
+        BOOL useHighlighted = self.highlighted && self.highlightedImage != nil;
+        UIImage *image = useHighlighted ? self.highlightedImage : self.image;
+        NSString *name = objc_getAssociatedObject(self, useHighlighted ? &AWERTLHighlightedImageNameKey : &AWERTLImageNameKey);
         BOOL flip = (name && [AWERTLManager.sharedInstance shouldFlipImageWithName:name]) || image.flipsForRightToLeftLayoutDirection;
         objc_setAssociatedObject(self, @selector(awertl_defaultViewType), flip ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }

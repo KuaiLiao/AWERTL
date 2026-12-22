@@ -19,9 +19,9 @@ static NSNumber *AWERTLNegatedNumber(NSNumber *value) {
 static CAAnimation *AWERTLReflectAnimation(CAAnimation *animation) {
     if ([animation isKindOfClass:CAAnimationGroup.class]) {
         CAAnimationGroup *group = (id)animation;
-        CABasicAnimation *uniform = [group valueForKey:@"awertl_uniformScale"];
+        CAPropertyAnimation *uniform = [group valueForKey:@"awertl_uniformScale"];
         if (uniform) {
-            CABasicAnimation *restored = [uniform copy];
+            CAPropertyAnimation *restored = [uniform copy];
             restored.beginTime = group.beginTime;
             return restored;
         }
@@ -38,14 +38,31 @@ static CAAnimation *AWERTLReflectAnimation(CAAnimation *animation) {
         copy.animations = children;
         return copy;
     }
-    if (![animation isKindOfClass:CABasicAnimation.class]) return animation;
-    CABasicAnimation *scale = (id)animation;
+    if (![animation isKindOfClass:CAPropertyAnimation.class]) return animation;
+    CAPropertyAnimation *scale = (id)animation;
     BOOL uniform = [scale.keyPath isEqualToString:@"transform.scale"];
     if (!uniform && ![scale.keyPath isEqualToString:@"transform.scale.x"]) return animation;
-    CABasicAnimation *x = [scale copy];
-    x.fromValue = AWERTLNegatedNumber(scale.fromValue);
-    x.toValue = AWERTLNegatedNumber(scale.toValue);
-    x.byValue = AWERTLNegatedNumber(scale.byValue);
+    CAPropertyAnimation *x;
+    if ([scale isKindOfClass:CABasicAnimation.class]) {
+        CABasicAnimation *basic = [scale copy];
+        basic.fromValue = AWERTLNegatedNumber(basic.fromValue);
+        basic.toValue = AWERTLNegatedNumber(basic.toValue);
+        basic.byValue = AWERTLNegatedNumber(basic.byValue);
+        x = basic;
+    } else if ([scale isKindOfClass:CAKeyframeAnimation.class]) {
+        CAKeyframeAnimation *keyframes = (id)scale;
+        if (keyframes.path || !keyframes.values.count) return animation;
+        NSMutableArray *values = [NSMutableArray arrayWithCapacity:keyframes.values.count];
+        for (id value in keyframes.values) {
+            if (![value isKindOfClass:NSNumber.class]) return animation;
+            [values addObject:AWERTLNegatedNumber(value)];
+        }
+        keyframes = [keyframes copy];
+        keyframes.values = values;
+        x = keyframes;
+    } else {
+        return animation;
+    }
     if (!uniform) return x;
 
     // A scalar cannot express a negative X scale and a positive Y scale simultaneously.
@@ -61,12 +78,12 @@ static CAAnimation *AWERTLReflectAnimation(CAAnimation *animation) {
     group.removedOnCompletion = scale.removedOnCompletion;
     group.delegate = scale.delegate;
     [group setValue:[scale copy] forKey:@"awertl_uniformScale"];
-    CABasicAnimation *y = [scale copy];
-    CABasicAnimation *z = [scale copy];
+    CAPropertyAnimation *y = [scale copy];
+    CAPropertyAnimation *z = [scale copy];
     x.keyPath = @"transform.scale.x";
     y.keyPath = @"transform.scale.y";
     z.keyPath = @"transform.scale.z";
-    for (CABasicAnimation *axis in @[x, y, z]) {
+    for (CAPropertyAnimation *axis in @[x, y, z]) {
         axis.beginTime = 0;
         axis.speed = 1;
         axis.timeOffset = 0;

@@ -9,7 +9,8 @@
 
 @interface AWERTLMasonryAdaption : NSObject
 
-/// Opt in once at startup only for legacy apps that require physical Masonry edges globally.
+/// Called by AWERTLAutoLoad during +load. Safe to repeat if Masonry loads later.
+/// Physical edges apply process-wide, including when RTL is disabled.
 + (void)awertl_load;
 
 @end

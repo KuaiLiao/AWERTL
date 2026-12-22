@@ -28,7 +28,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) BOOL enableRTL;
 
 /** Preserve the existing image name list; use it when no image flipping delegate is provided. */
-@property (nonatomic, strong) NSArray<NSString *> *flipImageNames;
+@property (nonatomic, copy) NSArray<NSString *> *flipImageNames;
 
 + (instancetype)sharedInstance;
 

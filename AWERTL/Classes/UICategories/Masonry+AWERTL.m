@@ -6,48 +6,33 @@
 //
 
 #import "Masonry+AWERTL.h"
-#import <objc/runtime.h>
+#import "AWERTLSwizzle.h"
+#import <UIKit/UIKit.h>
 
 @implementation AWERTLMasonryAdaption
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
-    [self swizzleClass:@"MASConstraintMaker" oldMethod:@"leading" withNewMethod:@"left"];
-    [self swizzleClass:@"MASConstraintMaker" oldMethod:@"trailing" withNewMethod:@"right"];
-    [self swizzleClass:@"MASViewConstraint" oldMethod:@"leading" withNewMethod:@"left"];
-    [self swizzleClass:@"MASViewConstraint" oldMethod:@"trailing" withNewMethod:@"right"];
-    [self swizzleClass:@"UIView" oldMethod:@"mas_leading" withNewMethod:@"mas_left"];
-    [self swizzleClass:@"UIView" oldMethod:@"mas_trailing" withNewMethod:@"mas_right"];
-    [self swizzleClass:@"UIView" oldMethod:@"mas_leadingMargin" withNewMethod:@"mas_leftMargin"];
-    [self swizzleClass:@"UIView" oldMethod:@"mas_trailingMargin" withNewMethod:@"mas_rightMargin"];
-    [self swizzleClass:@"UILayoutGuide" oldMethod:@"mas_leading" withNewMethod:@"mas_left"];
-    [self swizzleClass:@"UILayoutGuide" oldMethod:@"mas_trailing" withNewMethod:@"mas_right"];
-}
+    Class cls = NSClassFromString(@"MASViewAttribute");
+    if (!cls) return;
 
-+ (void)swizzleClass:(NSString *)className oldMethod:(NSString *)oldMethodName withNewMethod:(NSString *)newMethodName
-{
-    Class class = NSClassFromString(className);
-    if (!class) {
-        return;
-    }
-    SEL sel = NSSelectorFromString(oldMethodName);
-    Method method = class_getInstanceMethod(class, sel);
-    if (!method) {
-        return;
-    }
-    
-    SEL newSel = NSSelectorFromString(newMethodName);
-    Method newMethod = class_getInstanceMethod(class, newSel);
-    if (!newMethod) {
-        return;
-    }
-    IMP newImplementation = method_getImplementation(newMethod);
-    if (!newImplementation) {
-        return;
-    }
-    
-    method_setImplementation(method, newImplementation);
+    // Both sides of a constraint, including chained and layout guide attributes,
+    // go through this getter. Leave UIKit's own directional constraints alone.
+    SEL selector = NSSelectorFromString(@"layoutAttribute");
+    Method prototype = class_getInstanceMethod(NSLayoutConstraint.class, @selector(firstAttribute));
+    typedef NSLayoutAttribute (*Getter)(id, SEL);
+    AWERTLSwizzle(cls, selector, prototype, ^id(AWERTLOriginalIMP original) {
+        return ^NSLayoutAttribute(id attribute) {
+            NSLayoutAttribute value = ((Getter)original())(attribute, selector);
+            switch (value) {
+                case NSLayoutAttributeLeading: return NSLayoutAttributeLeft;
+                case NSLayoutAttributeTrailing: return NSLayoutAttributeRight;
+                case NSLayoutAttributeLeadingMargin: return NSLayoutAttributeLeftMargin;
+                case NSLayoutAttributeTrailingMargin: return NSLayoutAttributeRightMargin;
+                default: return value;
+            }
+        };
+    });
 }
 
 @end

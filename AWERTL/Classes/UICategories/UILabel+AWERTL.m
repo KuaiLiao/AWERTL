@@ -21,9 +21,15 @@
 {
     self = [self initAWERTLWithCoder:coder];
     if (self && !objc_getAssociatedObject(self, @selector(awertl_setTextAlignment:))) {
-        self.textAlignment = self.textAlignment;
+        // A display adapter may resolve Natural to a physical alignment.
+        self.textAlignment = [self awertl_unadaptedTextAlignment];
     }
     return self;
+}
+
+- (NSTextAlignment)awertl_unadaptedTextAlignment
+{
+    return self.textAlignment;
 }
 
 - (void)awertl_setTextAlignment:(NSTextAlignment)alignment
@@ -38,7 +44,7 @@
     NSNumber *original = objc_getAssociatedObject(self, @selector(awertl_setTextAlignment:));
     if (original) {
         NSTextAlignment target = AWERTLTextAlignment(original.integerValue, rtl && [self shouldUseFlippedTextAlignment]);
-        if (self.textAlignment != target) [self awertl_setTextAlignment:target];
+        if ([self awertl_unadaptedTextAlignment] != target) [self awertl_setTextAlignment:target];
     }
 }
 
