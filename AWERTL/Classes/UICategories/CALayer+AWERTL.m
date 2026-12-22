@@ -1,21 +1,22 @@
-//
-//  CALayer+AWERTL.m
-//  AWERTL
-//
-//  Created by ByteDance on 2018/9/10.
-//
+///
+///  CALayer+AWERTL.m
+///  AWERTL
+///
+///  Created by ByteDance on 2018/9/10.
+///
 
 #import "CALayer+AWERTL.h"
 #import "AWERTLDefinitions.h"
 #import "AWERTLManager.h"
 
+/// 分别保存业务矩阵和基础反射，方向切换从原始业务矩阵重建，避免反复切换后累计镜像。
 static char AWERTLLogicalTransformKey;
 
 static NSNumber *AWERTLNegatedNumber(NSNumber *value) {
     return value ? @(-value.doubleValue) : nil;
 }
 
-// Horizontal reflection is its own inverse. Copy only the affected branches of a group.
+/// 水平反射执行两次即恢复原值；仅复制受影响的动画分支，不改写业务传入的对象。
 static CAAnimation *AWERTLReflectAnimation(CAAnimation *animation) {
     if ([animation isKindOfClass:CAAnimationGroup.class]) {
         CAAnimationGroup *group = (id)animation;
@@ -65,7 +66,7 @@ static CAAnimation *AWERTLReflectAnimation(CAAnimation *animation) {
     }
     if (!uniform) return x;
 
-    // A scalar cannot express a negative X scale and a positive Y scale simultaneously.
+    /// 统一缩放无法同时表示 X 反向和 Y 正向，拆成分轴动画并保留原对象供关闭镜像时恢复。
     CAAnimationGroup *group = [CAAnimationGroup animation];
     group.beginTime = scale.beginTime;
     group.duration = scale.duration;
@@ -98,7 +99,6 @@ static CAAnimation *AWERTLReflectAnimation(CAAnimation *animation) {
 
 @implementation CALayer (AWERTL)
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
     ALPSwizzle(self, setAffineTransform:, awertl_setAffineTransform:);
@@ -110,7 +110,7 @@ static CAAnimation *AWERTLReflectAnimation(CAAnimation *animation) {
 
 - (void)setAwertl_basicTransform:(CGAffineTransform)awertl_basicTransform
 {
-    // Rebuild existing scale animations only when the base mirroring changes to avoid modifying animation values repeatedly.
+    /// 基础变换未改变就直接返回；只有反射状态改变时才转换现有缩放动画。
     NSValue *value = objc_getAssociatedObject(self, @selector(awertl_basicTransform));
     if (!value && CGAffineTransformIsIdentity(awertl_basicTransform)) {
         return;
@@ -155,7 +155,7 @@ static CAAnimation *AWERTLReflectAnimation(CAAnimation *animation) {
 - (void)awertl_setTransform:(CATransform3D)transform
 {
     NSValue *base = objc_getAssociatedObject(self, @selector(awertl_basicTransform));
-    // Unlike affineTransform, the public 3D getter exposes the physical model matrix.
+    /// transform getter 暴露实际矩阵；原样写回时直接忽略，避免把已有反射再次当作业务值组合。
     if (base && CATransform3DEqualToTransform(transform, self.transform)) return;
     [self awertl_applyLogicalTransform:transform base:base];
 }
@@ -193,6 +193,7 @@ static CAAnimation *AWERTLReflectAnimation(CAAnimation *animation) {
 
 - (void)awertl_renderInContext:(CGContextRef)ctx
 {
+    /// 截图从任意子层开始时，需要补偿祖先的净反射；标记渲染起点，防止递归时重复补偿。
     if ([AWERTLManager sharedInstance].enableRTL) {
         BOOL isRenderStartLayer = YES;
         CGAffineTransform allSuperLayerTransform = self.awertl_basicTransform;

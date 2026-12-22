@@ -11,9 +11,13 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface UIImage (AWERTL)
 
+/// 图片策略使用的资源名。
+///
+/// imageNamed: 自动记录；其他来源的图片可在赋给 UIImageView 前手动设置。
+/// UIImageView 在赋值时复制该名称；共享图片改名后需重新赋值才生效。
 @property (nonatomic, strong) NSString *awertl_imageName;
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
+/// 由 AWERTLAutoLoad 自动安装适配；业务无需手动调用。
 + (void)awertl_load;
 
 @end

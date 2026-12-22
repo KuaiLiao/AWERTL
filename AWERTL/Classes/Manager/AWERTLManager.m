@@ -1,9 +1,9 @@
-//
-//  AWERTLManager.m
-//  AWERTL
-//
-//  Created by ByteDance on 2018/9/10.
-//
+///
+///  AWERTLManager.m
+///  AWERTL
+///
+///  Created by ByteDance on 2018/9/10.
+///
 
 #import "AWERTLManager.h"
 #import "UIView+AWERTL.h"
@@ -25,7 +25,7 @@
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         manager = [[AWERTLManager alloc] init];
-        // Use weak references and deduplicate by object identity to avoid duplicate notifications from repeated attachment or multiple reload blocks.
+        /// 不延长 UI/业务对象的生命周期；同一对象多次注册仍只执行一次 reload。
         manager.registeredUIElements = [NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality];
     });
     return manager;
@@ -67,8 +67,7 @@
         dispatch_async(dispatch_get_main_queue(), ^{ [self refreshImagePolicy]; });
         return;
     }
-    // Enabling RTL already re-evaluates every image. Policy changes during RTL
-    // only need the image views, without invoking unrelated reload blocks.
+    /// 图片策略变化仅刷新图片，不执行无关业务回调；切换总开关会统一刷新整个树。
     if (!self.enableRTL) return;
     for (id element in [self registeredElementsSnapshot]) {
         if ([element isKindOfClass:UIImageView.class]) {
@@ -79,7 +78,7 @@
 
 - (BOOL)shouldFlipImageWithName:(NSString *)name
 {
-    // Check the current delegate each time to avoid using stale selector support information after it is replaced or deallocated.
+    /// 弱代理可能替换或释放，不缓存其能力，也不缓存查询结果。
     id<AWERTLManagerDelegate> delegate = self.delegate;
     if ([delegate respondsToSelector:@selector(AWERTLManager:shouldFlipImageWithName:)]) {
         return [delegate AWERTLManager:self shouldFlipImageWithName:name];
@@ -89,7 +88,7 @@
 
 - (void)setEnableRTL:(BOOL)enableRTL
 {
-    // Even a main-thread no-op supersedes an earlier queued request.
+    /// 序号先于同值判断递增：主线程重复写入也能取消更早排队的后台请求。
     NSUInteger request;
     @synchronized (self) {
         request = ++_directionRequest;
@@ -112,12 +111,11 @@
         return;
     }
     _enableRTL = enableRTL;
-    // Take a snapshot before reloading so callbacks can register new objects.
+    /// 回调可能注册新对象，先取快照；先 reload，再按根去重递归刷新，使用回调更新后的视图树。
     NSArray *elements = [self registeredElementsSnapshot];
     NSHashTable<UIView *> *rootViews = [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
     for (id object in elements) {
         [object awertl_performReload];
-        // Reload blocks also support non-view objects; only UIView instances participate in root view mirroring updates.
         if (![object isKindOfClass:[UIView class]]) {
             continue;
         }

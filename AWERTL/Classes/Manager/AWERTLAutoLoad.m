@@ -1,15 +1,14 @@
-//
-//  AWERTLAutoLoad.m
-//  AWERTL
-//
-//  Created by Anonymous on 2020/6/29.
-//
+///
+///  AWERTLAutoLoad.m
+///  AWERTL
+///
+///  Created by Anonymous on 2020/6/29.
+///
 
 #import "AWERTLAutoLoad.h"
 #import "AWERTLRemoteViewControllerAdaptor.h"
 #import "AWERTLWhiteListManager.h"
 #import "CALayer+AWERTL.h"
-#import "Masonry+AWERTL.h"
 #import "TTTAttributedLabel+LocalizationsPlus.h"
 #import "UIImageView+AWERTL.h"
 #import "UILabel+AWERTL.h"
@@ -22,14 +21,11 @@
 
 @implementation AWERTLAutoLoad
 
-// Install the legacy constraint mapping before the controller and view hooks.
 + (void)load {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        // 先归一化 Masonry 的 leading/trailing 约束方向，避免原生 RTL 布局
-        // 与窗口镜像叠加导致同一位置二次翻转。
-        [AWERTLMasonryAdaption awertl_load];
-
+        /// 所有适配集中安装，避免 category +load 的顺序影响规则和视图更新。
+        /// 布局方向由 UIView 管理，实际镜像由 CALayer 完成；不改写第三方框架生成的约束。
         [SFSafariViewController awertl_load];
         [SKCloudServiceSetupViewController awertl_load];
         [UIActivityViewController awertl_load];

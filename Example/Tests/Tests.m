@@ -4,8 +4,8 @@
 //
 
 @import XCTest;
+#import <Masonry/Masonry.h>
 #import "AWERTLManager.h"
-#import "Masonry+AWERTL.h"
 #import "AWERTLDefinitions.h"
 #import "NSString+AWERTL.h"
 #import "UIImage+AWERTL.h"
@@ -124,50 +124,87 @@ static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
 }
 @end
 
-// Model the optional getter when the test host does not link Masonry.
-#if __has_include(<Masonry/MASViewAttribute.h>)
-#import <Masonry/MASViewAttribute.h>
-#else
-@interface MASViewAttribute : NSObject
-@property (nonatomic, readonly) NSLayoutAttribute layoutAttribute;
-@end
-@implementation MASViewAttribute
-- (instancetype)initWithView:(UIView *)view layoutAttribute:(NSLayoutAttribute)attribute {
-    if ((self = [super init])) _layoutAttribute = attribute;
-    return self;
-}
-@end
-#endif
-
 @interface Tests : XCTestCase
 @end
 
 @implementation Tests
 
-- (void)testMasonryMapsOnlyDirectionalAttributesAndCanInstallTwice {
-    UIView *view = [UIView new];
-#if __has_include(<Masonry/MASViewAttribute.h>)
-    // The host already linked Masonry. Verify +load before any manual installation.
-    MASViewAttribute *first = [[MASViewAttribute alloc] initWithView:view layoutAttribute:NSLayoutAttributeLeading];
-    XCTAssertEqual(first.layoutAttribute, NSLayoutAttributeLeft);
-#else
-    // The stand-in class appears only when the test bundle loads.
-    [AWERTLMasonryAdaption awertl_load];
-#endif
-    [AWERTLMasonryAdaption awertl_load];
-    NSDictionary *expected = @{
-        @(NSLayoutAttributeLeading): @(NSLayoutAttributeLeft),
-        @(NSLayoutAttributeTrailing): @(NSLayoutAttributeRight),
-        @(NSLayoutAttributeLeadingMargin): @(NSLayoutAttributeLeftMargin),
-        @(NSLayoutAttributeTrailingMargin): @(NSLayoutAttributeRightMargin),
-        @(NSLayoutAttributeTop): @(NSLayoutAttributeTop)
-    };
-    for (NSNumber *value in expected) {
-        MASViewAttribute *attribute = [[MASViewAttribute alloc] initWithView:view layoutAttribute:value.integerValue];
-        XCTAssertEqualObjects(@(attribute.layoutAttribute), expected[value]);
-    }
-    NSLayoutConstraint *native = [view.leadingAnchor constraintEqualToAnchor:[UIView new].leadingAnchor];
-    XCTAssertEqual(native.firstAttribute, NSLayoutAttributeLeading);
+- (void)testMasonryMirrorsOnceAcrossUpdateAndRemake {
+    UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 200, 80)];
+    UIView *parent = [[UIView alloc] initWithFrame:window.bounds];
+    parent.awertl_viewType = AWERTLViewTypeNormal;
+    [window addSubview:parent];
+    UIView *container = [[UIView alloc] initWithFrame:parent.bounds];
+    container.awertl_viewType = AWERTLViewTypeFlip;
+    [parent addSubview:container];
+    UIView *item = [UIView new];
+    [container addSubview:item];
+    [item mas_makeConstraints:^(MASConstraintMaker *make) {
+        make.leading.equalTo(container.mas_leading).offset(16);
+        make.top.equalTo(container);
+        make.width.height.mas_equalTo(40);
+    }];
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    [window layoutIfNeeded];
+    XCTAssertEqualWithAccuracy(CGRectGetMinX(item.frame), 16, 0.01);
+    XCTAssertEqualWithAccuracy(CGRectGetMinX([item convertRect:item.bounds toView:parent]), 144, 0.01);
+
+    [item mas_updateConstraints:^(MASConstraintMaker *make) {
+        make.leading.equalTo(container.mas_leading).offset(28);
+    }];
+    [window layoutIfNeeded];
+    XCTAssertEqualWithAccuracy(CGRectGetMinX([item convertRect:item.bounds toView:parent]), 132, 0.01);
+
+    [item mas_remakeConstraints:^(MASConstraintMaker *make) {
+        make.edges.equalTo(container).insets(UIEdgeInsetsMake(0, 8, 0, 20));
+    }];
+    [window layoutIfNeeded];
+    XCTAssertEqualWithAccuracy(CGRectGetMinX([item convertRect:item.bounds toView:parent]), 20, 0.01);
+    AWERTLManager.sharedInstance.enableRTL = NO;
+    [window layoutIfNeeded];
+    XCTAssertEqualWithAccuracy(CGRectGetMinX([item convertRect:item.bounds toView:parent]), 8, 0.01);
+}
+
+- (void)testMasonryDirectionalEdgesFollowNativeSubtree {
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 200, 80)];
+    UIView *container = [[UIView alloc] initWithFrame:window.bounds];
+    [window addSubview:container];
+    UIView *item = [UIView new];
+    [container addSubview:item];
+    [item mas_makeConstraints:^(MASConstraintMaker *make) {
+        make.leading.equalTo(container.mas_leading).offset(16);
+        make.trailing.equalTo(container.mas_trailing).offset(-32);
+        make.top.bottom.equalTo(container);
+    }];
+    [window layoutIfNeeded];
+    XCTAssertEqualWithAccuracy(CGRectGetMinX(item.frame), 16, 0.01);
+    XCTAssertEqualWithAccuracy(CGRectGetMaxX(item.frame), 168, 0.01);
+
+    container.awertl_viewType = AWERTLViewTypeNormalWithAllDescendants;
+    [window layoutIfNeeded];
+    XCTAssertEqualWithAccuracy(CGRectGetMinX(item.frame), 32, 0.01);
+    XCTAssertEqualWithAccuracy(CGRectGetMaxX(item.frame), 184, 0.01);
+
+    container.awertl_viewType = AWERTLViewTypeAuto;
+    [window layoutIfNeeded];
+    XCTAssertEqualWithAccuracy(CGRectGetMinX(item.frame), 16, 0.01);
+}
+
+- (void)testMasonryPreservesDirectionalMarginsWhenDisabled {
+    UIView *container = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 200, 80)];
+    container.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
+    container.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 12, 0, 24);
+    UIView *item = [UIView new];
+    [container addSubview:item];
+    [item mas_makeConstraints:^(MASConstraintMaker *make) {
+        make.leading.equalTo(container.mas_leadingMargin).offset(4);
+        make.trailing.equalTo(container.mas_trailingMargin).offset(-10);
+        make.top.bottom.equalTo(container);
+    }];
+    [container layoutIfNeeded];
+    XCTAssertEqualWithAccuracy(CGRectGetMinX(item.frame), 34, 0.01);
+    XCTAssertEqualWithAccuracy(CGRectGetMaxX(item.frame), 184, 0.01);
 }
 
 - (void)testChangingImagePolicyUpdatesExistingViewsWithoutReloadingContent {

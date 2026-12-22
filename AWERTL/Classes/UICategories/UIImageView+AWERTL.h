@@ -11,10 +11,13 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface UIImageView (AWERTL)
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
+/// 由 AWERTLAutoLoad 自动安装适配；业务无需手动调用。
 + (void)awertl_load;
 
-/** Stores the most recently assigned original image; setting it to nil clears the stored image. */
+/// 最近一次赋给 image 的原始对象。
+///
+/// image = nil 时自动清空，不记录 highlightedImage。
+/// 直接写此属性只更新记录，不改变显示图片；业务通常只需读取，修改显示请使用 image。
 @property (nonatomic, strong, nullable) UIImage *awerl_origin_image;
 
 @end

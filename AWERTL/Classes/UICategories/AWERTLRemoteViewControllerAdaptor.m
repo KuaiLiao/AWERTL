@@ -1,9 +1,9 @@
-//
-//  UIWebView+AWERTL.m
-//  AWERTL
-//
-//  Created by ByteDance on 2018/10/9.
-//
+///
+///  UIWebView+AWERTL.m
+///  AWERTL
+///
+///  Created by ByteDance on 2018/10/9.
+///
 
 #import "AWERTLRemoteViewControllerAdaptor.h"
 #import "UIView+AWERTL.h"
@@ -13,7 +13,6 @@
 
 @implementation SFSafariViewController (AWERTL)
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
     ALPSwizzle(self, viewDidLoad, alpweb_viewDidLoad);
@@ -29,7 +28,6 @@
 
 @implementation SKCloudServiceSetupViewController (AWERTL)
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
     ALPSwizzle(self, viewDidLoad, alpsk_viewDidLoad);
@@ -45,7 +43,6 @@
 
 @implementation UIActivityViewController (AWERTL)
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
     ALPSwizzle(self, viewDidLoad, alp_act_viewDidLoad);
@@ -61,7 +58,6 @@
 
 @implementation UIImagePickerController (AWERTL)
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
     ALPSwizzle(self, loadView, alp_act_loadView);
@@ -77,7 +73,6 @@
 
 @implementation SKStoreProductViewController (AWERTL)
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
     ALPSwizzle(self, loadView, alp_act_loadView);
@@ -93,7 +88,6 @@
 
 @implementation UINavigationController (AWERTL)
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
     ALPSwizzle(self, loadView, awertl_navigationLoadView);

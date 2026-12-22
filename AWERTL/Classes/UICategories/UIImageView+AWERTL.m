@@ -1,9 +1,9 @@
-//
-//  UIImageView+AWERTL.m
-//  AWERTL
-//
-//  Created by ByteDance on 2018/12/6.
-//
+///
+///  UIImageView+AWERTL.m
+///  AWERTL
+///
+///  Created by ByteDance on 2018/12/6.
+///
 
 #import "UIImageView+AWERTL.h"
 #import "UIView+AWERTL.h"
@@ -17,7 +17,6 @@ static char AWERTLHighlightedImageNameKey;
 
 @implementation UIImageView (AWERTL)
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
     ALPSwizzle(self, setImage:, awertl_setImage:);
@@ -27,9 +26,8 @@ static char AWERTLHighlightedImageNameKey;
 
 - (void)awertl_setImage:(UIImage *)image
 {
-    // Store the input image so callers can access the original, unmirrored image.
     self.awerl_origin_image = image;
-    // A shared UIImage may be named again before the next direction change.
+    /// 名称属于本次赋值；共享 UIImage 后续改名不应改变其他视图已有的策略。
     NSString *name = image.awertl_imageName;
     objc_setAssociatedObject(self, &AWERTLImageNameKey, name, OBJC_ASSOCIATION_COPY_NONATOMIC);
     [self awertl_setImage:image];
@@ -67,7 +65,7 @@ static char AWERTLHighlightedImageNameKey;
 
 - (void)awertl_updateCalculatedViewType
 {
-    // A policy delegate may read awertl_viewType. Keep property reads free of callbacks.
+    /// 代理可以读取 awertl_viewType；在更新阶段计算图片策略，避免 getter 调用代理导致递归。
     if (self.awertl_configuredViewType == AWERTLViewTypeAuto) {
         BOOL useHighlighted = self.highlighted && self.highlightedImage != nil;
         UIImage *image = useHighlighted ? self.highlightedImage : self.image;

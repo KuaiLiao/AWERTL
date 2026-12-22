@@ -15,7 +15,6 @@
 		3017996E8372155B10AB2BFA09FE1BF1 /* UIImage+AWERTL.h in Headers */ = {isa = PBXBuildFile; fileRef = 82DA6E66A14B3C1B7203645CA4D935B7 /* UIImage+AWERTL.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		3B175F764D180B10FBD459429F523786 /* AWERTLRemoteViewControllerAdaptor.m in Sources */ = {isa = PBXBuildFile; fileRef = 193F00E5DA830EA2BBD87991C008086D /* AWERTLRemoteViewControllerAdaptor.m */; };
 		41E9C362924116B60E72DB297BC5C8CE /* AWERTLWhiteListManager.h in Headers */ = {isa = PBXBuildFile; fileRef = B692DB1866627F47EA441D0AC2B96855 /* AWERTLWhiteListManager.h */; settings = {ATTRIBUTES = (Public, ); }; };
-		49BC46E5610FCBFDFCEB8035E54A8149 /* Masonry+AWERTL.h in Headers */ = {isa = PBXBuildFile; fileRef = 3AFA71F7CB88513A338B919F5F404174 /* Masonry+AWERTL.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		4A49467CE5034414C6C28845C389FD32 /* Pods-AWERTL_Tests-dummy.m in Sources */ = {isa = PBXBuildFile; fileRef = B034AD6E34A993BCD250E20901E22180 /* Pods-AWERTL_Tests-dummy.m */; };
 		5347A8AE74F9BD325936F63ACF6D0530 /* UITextView+AWERTL.h in Headers */ = {isa = PBXBuildFile; fileRef = ECDE24B54AD3CA11F10AC4F7F6D86E30 /* UITextView+AWERTL.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		549385628DEFD7803CF58C1625AAE746 /* NSObject+AWERTLReloadBlock.m in Sources */ = {isa = PBXBuildFile; fileRef = 2B8CE51E81ACD4D8834747EE064F6E13 /* NSObject+AWERTLReloadBlock.m */; };
@@ -43,7 +42,6 @@
 		CB3C5F334038AE895A4590858A85138E /* Pods-AWERTL_Example-dummy.m in Sources */ = {isa = PBXBuildFile; fileRef = 02E78CBCD4D3E9FAA6C772CAF0B4C380 /* Pods-AWERTL_Example-dummy.m */; };
 		D9BAC20D9F9FA2AC0549103FCA5ED6AC /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A3E76AC9262C375E37AD7626CDBC5607 /* Foundation.framework */; };
 		DF943D6D4C5EBCCD1F62F3236E9CD4BE /* UIView+AWERTL.h in Headers */ = {isa = PBXBuildFile; fileRef = DE580F75887F333FB8A89FB91E971181 /* UIView+AWERTL.h */; settings = {ATTRIBUTES = (Public, ); }; };
-		E13A11405167C5228AF12EAF107893F5 /* Masonry+AWERTL.m in Sources */ = {isa = PBXBuildFile; fileRef = FB26EB6E52C78A9FB67EAE345DC79BA7 /* Masonry+AWERTL.m */; };
 		F171777F51E8ED4CEDE0667C /* AWERTLInternal.h in Headers */ = {isa = PBXBuildFile; fileRef = 67F83BA512F8D515DCF823DB /* AWERTLInternal.h */; settings = {ATTRIBUTES = (Private, ); }; };
 		F24BE16867096218591498EB3526EB8B /* UITextField+AWERTL.m in Sources */ = {isa = PBXBuildFile; fileRef = 76560013E11E2ACBC99E0DD6A69F86C4 /* UITextField+AWERTL.m */; };
 		F50836A95E083CB9CF70A174B0180CB5 /* UIImage+AWERTL.m in Sources */ = {isa = PBXBuildFile; fileRef = CE5AC2AE9892ADB841F60F66BFFDA89F /* UIImage+AWERTL.m */; };
@@ -85,7 +83,6 @@
 		26A964E52177958ECCA43E3540305731 /* AWERTL.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = AWERTL.xcconfig; sourceTree = "<group>"; };
 		2B8CE51E81ACD4D8834747EE064F6E13 /* NSObject+AWERTLReloadBlock.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = "NSObject+AWERTLReloadBlock.m"; sourceTree = "<group>"; };
 		392165D16B004EF5863A7A51CE65E400 /* CALayer+AWERTL.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = "CALayer+AWERTL.h"; sourceTree = "<group>"; };
-		3AFA71F7CB88513A338B919F5F404174 /* Masonry+AWERTL.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = "Masonry+AWERTL.h"; sourceTree = "<group>"; };
 		48957AB92F007C702D029CBA598E7588 /* UIWindow+AWERTL.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = "UIWindow+AWERTL.m"; sourceTree = "<group>"; };
 		4DF8750756E298BC80730445CA28F6BD /* YYLabel+AWERTL.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = "YYLabel+AWERTL.m"; sourceTree = "<group>"; };
 		51643977EE5F86C04774FD028BB3A7AD /* Pods-AWERTL_Tests-acknowledgements.markdown */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; path = "Pods-AWERTL_Tests-acknowledgements.markdown"; sourceTree = "<group>"; };
@@ -133,7 +130,6 @@
 		E5229871DB03CF7CB117421ACC119914 /* AWERTL-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = "AWERTL-Info.plist"; sourceTree = "<group>"; };
 		ECDE24B54AD3CA11F10AC4F7F6D86E30 /* UITextView+AWERTL.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = "UITextView+AWERTL.h"; sourceTree = "<group>"; };
 		F726670C9243608403C1DD0FD0A25F9C /* UIView+AWERTL.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = "UIView+AWERTL.m"; sourceTree = "<group>"; };
-		FB26EB6E52C78A9FB67EAE345DC79BA7 /* Masonry+AWERTL.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = "Masonry+AWERTL.m"; sourceTree = "<group>"; };
 		FB6443806A89BCBCB35DF99DA7132B51 /* AWERTLManager.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = AWERTLManager.h; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -314,8 +310,6 @@
 				82DA7D5FBF4C80008948579A3242222C /* AWERTLWhiteListManager.m */,
 				392165D16B004EF5863A7A51CE65E400 /* CALayer+AWERTL.h */,
 				DF806FB6E47FB467437EA67626740389 /* CALayer+AWERTL.m */,
-				3AFA71F7CB88513A338B919F5F404174 /* Masonry+AWERTL.h */,
-				FB26EB6E52C78A9FB67EAE345DC79BA7 /* Masonry+AWERTL.m */,
 				191396EDBB9D346DA8E05FF857B03666 /* TTTAttributedLabel+LocalizationsPlus.h */,
 				05011A92F9D1A9D3C533178A8320C6B1 /* TTTAttributedLabel+LocalizationsPlus.m */,
 				D0B38D615A235AD858C372A582137718 /* UIImageView+AWERTL.h */,
@@ -376,7 +370,6 @@
 				C68D1ABB524D99E36B2BC385FB086D46 /* AWERTLRemoteViewControllerAdaptor.h in Headers */,
 				41E9C362924116B60E72DB297BC5C8CE /* AWERTLWhiteListManager.h in Headers */,
 				B5D7E3C7868CAA670146C148D56AF2A0 /* CALayer+AWERTL.h in Headers */,
-				49BC46E5610FCBFDFCEB8035E54A8149 /* Masonry+AWERTL.h in Headers */,
 				084B1572EE2418F9D9AC89A0B6B7B4A9 /* NSObject+AWERTLReloadBlock.h in Headers */,
 				9E84723746AC57CE3A9127854595D147 /* TTTAttributedLabel+LocalizationsPlus.h in Headers */,
 				3017996E8372155B10AB2BFA09FE1BF1 /* UIImage+AWERTL.h in Headers */,
@@ -529,7 +522,6 @@
 				3B175F764D180B10FBD459429F523786 /* AWERTLRemoteViewControllerAdaptor.m in Sources */,
 				911C3A2278132DED575D2112FCACD5B4 /* AWERTLWhiteListManager.m in Sources */,
 				B8D22E30DD0E28729003532908D51CCF /* CALayer+AWERTL.m in Sources */,
-				E13A11405167C5228AF12EAF107893F5 /* Masonry+AWERTL.m in Sources */,
 				549385628DEFD7803CF58C1625AAE746 /* NSObject+AWERTLReloadBlock.m in Sources */,
 				7CE159BF217F589C83F84D07E040AF6D /* TTTAttributedLabel+LocalizationsPlus.m in Sources */,
 				F50836A95E083CB9CF70A174B0180CB5 /* UIImage+AWERTL.m in Sources */,

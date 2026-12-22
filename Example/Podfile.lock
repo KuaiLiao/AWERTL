@@ -1,8 +1,17 @@
 PODS:
   - AWERTL (1.1.0)
+  - Masonry (1.1.0)
+  - SnapKit (5.7.1)
 
 DEPENDENCIES:
   - AWERTL (from `../`)
+  - Masonry (~> 1.1)
+  - SnapKit (~> 5.7)
+
+SPEC REPOS:
+  trunk:
+    - Masonry
+    - SnapKit
 
 EXTERNAL SOURCES:
   AWERTL:
@@ -10,7 +19,9 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   AWERTL: d807c0cae171d0ae76e8248e976fe624c5534f6d
+  Masonry: 678fab65091a9290e40e2832a55e7ab731aad201
+  SnapKit: d612e99e678a2d3b95bf60b0705ed0a35c03484a
 
-PODFILE CHECKSUM: c583320b41e66223d5da4629b217945f39687c05
+PODFILE CHECKSUM: b2f10cbc2dd3b4356bdc0817a604a95bcfe6c2db
 
 COCOAPODS: 1.17.0

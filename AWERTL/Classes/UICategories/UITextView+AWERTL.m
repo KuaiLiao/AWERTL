@@ -1,9 +1,9 @@
-//
-//  UITextView+AWERTL.m
-//  AWERTL
-//
-//  Created by ByteDance on 2018/12/6.
-//
+///
+///  UITextView+AWERTL.m
+///  AWERTL
+///
+///  Created by ByteDance on 2018/12/6.
+///
 
 #import "UITextView+AWERTL.h"
 #import "AWERTLDefinitions.h"
@@ -54,6 +54,7 @@ static UIEdgeInsets AWERTLInsets(UIEdgeInsets insets, BOOL rtl) {
 
 - (void)awertl_setTextContainerInset:(UIEdgeInsets)insets
 {
+    /// 与对齐方式一样，始终从原始边距计算显示值，保证多次切换和进入原生子树时可恢复。
     if (!objc_getAssociatedObject(self, @selector(awertl_setTextContainerInset:))) [AWERTLManager.sharedInstance registerUIElement:self];
     objc_setAssociatedObject(self, @selector(awertl_setTextContainerInset:), [NSValue valueWithUIEdgeInsets:insets], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [self awertl_setTextContainerInset:AWERTLInsets(insets, AWERTLShouldAdapt(self))];

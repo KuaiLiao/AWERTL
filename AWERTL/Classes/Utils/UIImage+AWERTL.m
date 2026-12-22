@@ -1,16 +1,15 @@
-//
-//  UIImage+AWERTL.m
-//  AWERTL
-//
-//  Created by Xiong Dian on 2018/12/6.
-//
+///
+///  UIImage+AWERTL.m
+///  AWERTL
+///
+///  Created by Xiong Dian on 2018/12/6.
+///
 
 #import "UIImage+AWERTL.h"
 #import "AWERTLDefinitions.h"
 
 @implementation UIImage (AWERTL)
 
-// Install RTL adaptations in order from a single entry point to avoid relying on category +load execution order.
 + (void)awertl_load
 {
     ALPSwizzleClass(self, imageNamed:, awertl_imageNamed:);
