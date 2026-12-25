@@ -1138,6 +1138,203 @@ static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
     window.hidden = YES;
 }
 
+- (void)testRewritingOriginalAdditionalSafeAreaInsetsKeepsCompensation {
+    // 写入业务原值时，框架应重新叠加上当前补偿，而不是把补偿冲掉。
+    AWERTLInsetWindow *window = [self asymmetricWindow];
+    UIViewController *page = [UIViewController new];
+    page.additionalSafeAreaInsets = UIEdgeInsetsMake(1, 2, 3, 4);
+    window.rootViewController = page;
+    window.hidden = NO;
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    [window layoutIfNeeded];
+    [self awertl_assertInsetsOfController:page left:42 right:-36];
+    page.additionalSafeAreaInsets = UIEdgeInsetsMake(1, 2, 3, 4);
+    [self awertl_assertInsetsOfController:page left:42 right:-36];
+    AWERTLManager.sharedInstance.enableRTL = NO;
+    [window layoutIfNeeded];
+    [self awertl_assertInsetsOfController:page left:2 right:4];
+    window.hidden = YES;
+}
+
+- (void)testIncrementingDisplayedAdditionalSafeAreaInsetsStacksCompensation {
+    // 读值已含补偿；在读值上累加水平边距会再次叠加同一补偿量。
+    AWERTLInsetWindow *window = [self asymmetricWindow];
+    UIViewController *page = [UIViewController new];
+    page.additionalSafeAreaInsets = UIEdgeInsetsMake(1, 2, 3, 4);
+    window.rootViewController = page;
+    window.hidden = NO;
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    [window layoutIfNeeded];
+    UIEdgeInsets displayed = page.additionalSafeAreaInsets;
+    displayed.left += 1;
+    displayed.right += 1;
+    page.additionalSafeAreaInsets = displayed;
+    [self awertl_assertInsetsOfController:page left:83 right:-75];
+    AWERTLManager.sharedInstance.enableRTL = NO;
+    window.hidden = YES;
+}
+
+- (void)testNarrowChildControllerDoesNotCompensateSafeArea {
+    // 非全宽子控制器沿用父级方向，不再单独换算安全区。
+    AWERTLInsetWindow *window = [self asymmetricWindow];
+    UIViewController *root = [UIViewController new];
+    UIViewController *child = [UIViewController new];
+    child.additionalSafeAreaInsets = UIEdgeInsetsMake(1, 2, 3, 4);
+    window.rootViewController = root;
+    window.hidden = NO;
+    [root addChildViewController:child];
+    child.view.autoresizingMask = UIViewAutoresizingNone;
+    child.view.frame = CGRectMake(40, 0, 320, 600);
+    [root.view addSubview:child.view];
+    [child didMoveToParentViewController:root];
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    [window layoutIfNeeded];
+    XCTAssertEqual(CGRectGetWidth(child.view.bounds), 320);
+    [self awertl_assertInsetsOfController:root left:40 right:-40];
+    [self awertl_assertInsetsOfController:child left:2 right:4];
+    child.view.frame = window.bounds;
+    [child.view setNeedsLayout];
+    [window layoutIfNeeded];
+    XCTAssertEqual(CGRectGetWidth(child.view.bounds), CGRectGetWidth(window.bounds));
+    [self awertl_assertInsetsOfController:child left:2 right:4];
+    AWERTLManager.sharedInstance.enableRTL = NO;
+    [window layoutIfNeeded];
+    [self awertl_assertInsetsOfController:root left:0 right:0];
+    [self awertl_assertInsetsOfController:child left:2 right:4];
+    window.hidden = YES;
+}
+
+- (void)testHiddenTabBarAfterMountKeepsContentAndCustomBarMirrored {
+    // 标签栏在挂载后隐藏时，容器和自定义底栏应改随窗口镜像。
+    AWERTLInsetWindow *window = [self asymmetricWindow];
+    UIViewController *page = [UIViewController new];
+    UIView *pageMarker = [[UIView alloc] initWithFrame:CGRectMake(50, 100, 20, 20)];
+    [page.view addSubview:pageMarker];
+    UITabBarController *tabs = [UITabBarController new];
+    tabs.viewControllers = @[page];
+    UIView *customBar = [[UIView alloc] initWithFrame:CGRectMake(0, 520, 400, 60)];
+    UIView *barMarker = [[UIView alloc] initWithFrame:CGRectMake(50, 20, 20, 20)];
+    [customBar addSubview:barMarker];
+    window.rootViewController = tabs;
+    window.hidden = NO;
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    [window layoutIfNeeded];
+    [tabs.view addSubview:customBar];
+    [window layoutIfNeeded];
+    XCTAssertEqual(tabs.view.awertl_calculatedViewType, AWERTLViewTypeNormal);
+    XCTAssertEqual(tabs.tabBar.awertl_calculatedViewType, AWERTLViewTypeNormalWithAllDescendants);
+    [self assertMirroredPositionOfMarker:pageMarker enabled:YES];
+    [self assertMirroredPositionOfMarker:barMarker enabled:NO];
+    tabs.tabBar.hidden = YES;
+    [tabs.view setNeedsLayout];
+    [window layoutIfNeeded];
+    XCTAssertEqual(tabs.view.awertl_calculatedViewType, AWERTLViewTypeFlip);
+    XCTAssertEqual(page.view.awertl_calculatedViewType, AWERTLViewTypeFlip);
+    [self assertMirroredPositionOfMarker:pageMarker enabled:YES];
+    [self assertMirroredPositionOfMarker:barMarker enabled:YES];
+    [self awertl_assertInsetsOfController:page left:0 right:0];
+    tabs.tabBar.hidden = NO;
+    [tabs.view setNeedsLayout];
+    [window layoutIfNeeded];
+    XCTAssertEqual(tabs.view.awertl_calculatedViewType, AWERTLViewTypeNormal);
+    XCTAssertEqual(tabs.tabBar.awertl_calculatedViewType, AWERTLViewTypeNormalWithAllDescendants);
+    [self assertMirroredPositionOfMarker:barMarker enabled:NO];
+    [self awertl_assertInsetsOfController:page left:40 right:-40];
+    AWERTLManager.sharedInstance.enableRTL = NO;
+    window.hidden = YES;
+}
+
+- (void)testSystemTabBarHiddenAPIAfterMountKeepsContentMirrored {
+    if (@available(iOS 18.0, *)) {
+        AWERTLInsetWindow *window = [self asymmetricWindow];
+        UIViewController *page = [UIViewController new];
+        UITabBarController *tabs = [UITabBarController new];
+        tabs.viewControllers = @[page];
+        window.rootViewController = tabs;
+        window.hidden = NO;
+        AWERTLManager.sharedInstance.enableRTL = YES;
+        [window layoutIfNeeded];
+        XCTAssertEqual(tabs.view.awertl_calculatedViewType, AWERTLViewTypeNormal);
+        [tabs setTabBarHidden:YES animated:NO];
+        [tabs.view setNeedsLayout];
+        [window layoutIfNeeded];
+        XCTAssertEqual(tabs.view.awertl_calculatedViewType, AWERTLViewTypeFlip);
+        XCTAssertEqual(page.view.awertl_calculatedViewType, AWERTLViewTypeFlip);
+        [tabs setTabBarHidden:NO animated:NO];
+        [tabs.view setNeedsLayout];
+        [window layoutIfNeeded];
+        XCTAssertEqual(tabs.view.awertl_calculatedViewType, AWERTLViewTypeNormal);
+        AWERTLManager.sharedInstance.enableRTL = NO;
+        window.hidden = YES;
+    }
+}
+
+- (void)testHidingTabBarKeepsVisibleNavigationPhysical {
+    // 只隐藏标签栏时，仍显示导航栏的内层容器继续保持物理方向。
+    AWERTLInsetWindow *window = [self asymmetricWindow];
+    UIViewController *page = [UIViewController new];
+    UINavigationController *navigation =
+        [[UINavigationController alloc] initWithRootViewController:page];
+    UITabBarController *tabs = [UITabBarController new];
+    tabs.viewControllers = @[navigation];
+    window.rootViewController = tabs;
+    window.hidden = NO;
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    [window layoutIfNeeded];
+    XCTAssertEqual(tabs.view.awertl_calculatedViewType, AWERTLViewTypeNormal);
+    XCTAssertEqual(navigation.view.awertl_calculatedViewType, AWERTLViewTypeNormal);
+    XCTAssertEqual(page.view.awertl_calculatedViewType, AWERTLViewTypeFlip);
+    tabs.tabBar.hidden = YES;
+    [tabs.view setNeedsLayout];
+    [window layoutIfNeeded];
+    XCTAssertEqual(tabs.view.awertl_calculatedViewType, AWERTLViewTypeFlip);
+    XCTAssertEqual(navigation.view.awertl_calculatedViewType, AWERTLViewTypeNormal);
+    XCTAssertEqual(page.view.awertl_calculatedViewType, AWERTLViewTypeFlip);
+    [self awertl_assertInsetsOfController:tabs left:40 right:-40];
+    [self awertl_assertInsetsOfController:navigation left:-40 right:40];
+    [self awertl_assertInsetsOfController:page left:40 right:-40];
+    AWERTLManager.sharedInstance.enableRTL = NO;
+    window.hidden = YES;
+}
+
+- (void)testDuoSceneCompensationUsesRealAsymmetricInsets {
+    UIWindowScene *scene = (id)UIApplication.sharedApplication.connectedScenes.anyObject;
+    XCTSkipUnless([scene isKindOfClass:UIWindowScene.class], @"no window scene");
+    UIWindow *probe = scene.keyWindow ?: scene.windows.firstObject;
+    UIEdgeInsets physical = probe.safeAreaInsets;
+    XCTSkipUnless(fabs(physical.left - physical.right) > 0.5, @"需要左右不对称安全区，例如 iPhone Duo");
+    UIWindow *window = [[UIWindow alloc] initWithWindowScene:scene];
+    UIViewController *page = [UIViewController new];
+    UINavigationController *navigation =
+        [[UINavigationController alloc] initWithRootViewController:page];
+    window.rootViewController = navigation;
+    window.hidden = NO;
+    AWERTLManager.sharedInstance.enableRTL = YES;
+    [window layoutIfNeeded];
+    physical = window.safeAreaInsets;
+    CGFloat delta = physical.right - physical.left;
+    [self awertl_assertInsetsOfController:navigation left:0 right:0];
+    [self awertl_assertInsetsOfController:page left:delta right:-delta];
+    UILayoutGuide *guide = page.view.safeAreaLayoutGuide;
+    UIView *content = [UIView new];
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    [page.view addSubview:content];
+    [NSLayoutConstraint activateConstraints:@[
+        [content.leftAnchor constraintEqualToAnchor:guide.leftAnchor],
+        [content.rightAnchor constraintEqualToAnchor:guide.rightAnchor],
+        [content.topAnchor constraintEqualToAnchor:guide.topAnchor],
+        [content.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor],
+    ]];
+    [window layoutIfNeeded];
+    XCTAssertEqualWithAccuracy(page.view.safeAreaInsets.left, physical.right, 0.5);
+    XCTAssertEqualWithAccuracy(page.view.safeAreaInsets.right, physical.left, 0.5);
+    XCTAssertEqualWithAccuracy(CGRectGetMinX(content.frame), physical.right, 0.5);
+    XCTAssertEqualWithAccuracy(
+        CGRectGetMaxX(content.frame), CGRectGetWidth(page.view.bounds) - physical.left, 0.5);
+    AWERTLManager.sharedInstance.enableRTL = NO;
+    window.hidden = YES;
+}
+
 - (void)testMirroringKeepsSceneSafeAreaOnPhysicalSide {
     UIWindowScene *scene = (id)UIApplication.sharedApplication.connectedScenes.anyObject;
     XCTSkipUnless([scene isKindOfClass:UIWindowScene.class], @"no window scene");
@@ -1688,9 +1885,11 @@ static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
 @end
 
 @implementation AWERTLDuoComparisonWindow
+
 - (UIEdgeInsets)safeAreaInsets {
     return self.asymmetric ? UIEdgeInsetsMake(0, 0, 34, 84) : UIEdgeInsetsMake(0, 0, 34, 0);
 }
+
 @end
 
 @interface AWERTLDuoComparison : XCTestCase
@@ -1752,10 +1951,10 @@ static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
         XCTAssertEqualWithAccuracy([self screenX:leadingItem], barX, 0.5);
         [positions addObjectsFromArray:@[@(pageX), @(barX)]];
         NSLog(@"DUO_COMPARE asym=%d explicit=%d enabled=%d window=%.0f root=%lu tab=%lu inner=%lu page=%lu pageX=%.0f barX=%.0f",
-              asymmetric, explicitInherit, rtl.boolValue, window.layer.transform.m11,
-              (unsigned long)outer.view.awertl_calculatedViewType, (unsigned long)tabs.view.awertl_calculatedViewType,
-              (unsigned long)inner.view.awertl_calculatedViewType, (unsigned long)page.view.awertl_calculatedViewType,
-              pageX, barX);
+            asymmetric, explicitInherit, rtl.boolValue, window.layer.transform.m11,
+            (unsigned long)outer.view.awertl_calculatedViewType, (unsigned long)tabs.view.awertl_calculatedViewType,
+            (unsigned long)inner.view.awertl_calculatedViewType, (unsigned long)page.view.awertl_calculatedViewType,
+            pageX, barX);
     }
     window.hidden = YES;
     return positions;
@@ -1792,8 +1991,8 @@ static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
         [window updateTraitsIfNeeded];
         [window layoutIfNeeded];
         NSLog(@"DUO_BASELINE enabledDirection=%ld disabledDirection=%ld finalSemantic=%ld finalWindow=%.0f",
-              (long)enabledDirection, (long)page.view.effectiveUserInterfaceLayoutDirection,
-              (long)page.view.semanticContentAttribute, window.layer.transform.m11);
+            (long)enabledDirection, (long)page.view.effectiveUserInterfaceLayoutDirection,
+            (long)page.view.semanticContentAttribute, window.layer.transform.m11);
         XCTAssertEqual(enabledDirection, UIUserInterfaceLayoutDirectionLeftToRight);
         XCTAssertEqual(page.view.semanticContentAttribute, UISemanticContentAttributeUnspecified);
         XCTAssertEqual(page.view.effectiveUserInterfaceLayoutDirection, UIUserInterfaceLayoutDirectionRightToLeft);
@@ -1833,13 +2032,14 @@ static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
         [page.view addSubview:explicitRTL];
         @try {
             for (NSNumber *requested in @[@(AWERTLLayoutDirectionLeftToRight),
-                                         @(AWERTLLayoutDirectionRightToLeft),
-                                         @(AWERTLLayoutDirectionLeftToRight)]) {
+                     @(AWERTLLayoutDirectionRightToLeft),
+                     @(AWERTLLayoutDirectionLeftToRight)]) {
                 manager.targetLayoutDirection = requested.integerValue;
                 BOOL rtl = requested.integerValue == AWERTLLayoutDirectionRightToLeft;
                 XCTAssertEqual(manager.enableRTL, rtl);
                 XCTAssertEqual(window.traitCollection.layoutDirection, rtl
-                    ? UITraitEnvironmentLayoutDirectionRightToLeft : UITraitEnvironmentLayoutDirectionLeftToRight);
+                                                                           ? UITraitEnvironmentLayoutDirectionRightToLeft
+                                                                           : UITraitEnvironmentLayoutDirectionLeftToRight);
                 XCTAssertEqual(explicitRTL.effectiveUserInterfaceLayoutDirection, UIUserInterfaceLayoutDirectionRightToLeft);
                 XCTAssertEqualWithAccuracy([self screenX:marker], rtl ? 340 : 60, 0.5);
             }
@@ -1866,7 +2066,7 @@ static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
 - (void)testTargetLTRRestoresNaturalAlignmentWithoutChangingExplicitAlignment {
     UIApplication *application = UIApplication.sharedApplication;
     XCTSkipUnless(application.userInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft,
-                  @"以阿语启动来验证自然文本对齐");
+        @"以阿语启动来验证自然文本对齐");
     AWERTLManager *manager = AWERTLManager.sharedInstance;
     UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 400, 600)];
     window.rootViewController = [UIViewController new];
@@ -1906,7 +2106,6 @@ static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
     }
 }
 
-
 - (void)testHiddenSystemNavigationAfterMountKeepsContentMirrored {
     // 验证挂载后隐藏系统栏能更新容器，即使开关没有改变。
     AWERTLDuoComparisonWindow *window = [[AWERTLDuoComparisonWindow alloc] initWithFrame:CGRectMake(0, 0, 400, 600)];
@@ -1931,4 +2130,37 @@ static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
     AWERTLManager.sharedInstance.enableRTL = NO;
     window.hidden = YES;
 }
+
+- (void)testLegacyExplicitLTRForcesUnspecifiedViewSemantics {
+    if (@available(iOS 17.0, *)) {
+        XCTSkip(@"iOS 17 及以上通过窗口 trait 覆盖方向");
+    }
+    AWERTLManager *manager = AWERTLManager.sharedInstance;
+    AWERTLDuoComparisonWindow *window =
+        [[AWERTLDuoComparisonWindow alloc] initWithFrame:CGRectMake(0, 0, 400, 600)];
+    UIViewController *page = [UIViewController new];
+    UIView *plain = [UIView new];
+    UIView *explicitRTL = [UIView new];
+    explicitRTL.semanticContentAttribute = UISemanticContentAttributeForceRightToLeft;
+    window.rootViewController = page;
+    window.hidden = NO;
+    [page.view addSubview:plain];
+    [page.view addSubview:explicitRTL];
+    @try {
+        manager.targetLayoutDirection = AWERTLLayoutDirectionLeftToRight;
+        [window layoutIfNeeded];
+        XCTAssertEqual(manager.enableRTL, NO);
+        XCTAssertEqual(plain.semanticContentAttribute, UISemanticContentAttributeForceLeftToRight);
+        XCTAssertEqual(
+            explicitRTL.semanticContentAttribute, UISemanticContentAttributeForceRightToLeft);
+        manager.targetLayoutDirection = AWERTLLayoutDirectionSystem;
+        XCTAssertEqual(plain.semanticContentAttribute, UISemanticContentAttributeUnspecified);
+        XCTAssertEqual(
+            explicitRTL.semanticContentAttribute, UISemanticContentAttributeForceRightToLeft);
+    } @finally {
+        manager.enableRTL = NO;
+        window.hidden = YES;
+    }
+}
+
 @end
