@@ -37,14 +37,19 @@
     /// 保存业务输入，显示值单独换算；方向切换不能再次翻转已经适配过的值。
     if (!objc_getAssociatedObject(self, @selector(awertl_setTextAlignment:))) [AWERTLManager.sharedInstance registerUIElement:self];
     objc_setAssociatedObject(self, @selector(awertl_setTextAlignment:), @(alignment), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [self awertl_setTextAlignment:AWERTLTextAlignment(alignment, AWERTLShouldAdapt(self) && [self shouldUseFlippedTextAlignment])];
+    [self awertl_setTextAlignment:AWERTLTextAlignmentForView(self, alignment, AWERTLShouldAdapt(self) && [self shouldUseFlippedTextAlignment])];
 }
 
 - (void)awertl_applyTextDirection:(BOOL)rtl
 {
     NSNumber *original = objc_getAssociatedObject(self, @selector(awertl_setTextAlignment:));
+    // 新挂载的控件也可能仍使用 UIKit 默认 Natural，先保存原值供后续恢复。
+    if (!original && AWERTLNeedsNaturalLTR(self) && [self awertl_unadaptedTextAlignment] == NSTextAlignmentNatural) {
+        original = @(NSTextAlignmentNatural);
+        objc_setAssociatedObject(self, @selector(awertl_setTextAlignment:), original, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     if (original) {
-        NSTextAlignment target = AWERTLTextAlignment(original.integerValue, rtl && [self shouldUseFlippedTextAlignment]);
+        NSTextAlignment target = AWERTLTextAlignmentForView(self, original.integerValue, rtl && [self shouldUseFlippedTextAlignment]);
         if ([self awertl_unadaptedTextAlignment] != target) [self awertl_setTextAlignment:target];
     }
 }

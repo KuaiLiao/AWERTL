@@ -19,10 +19,29 @@ static BOOL AWERTLIsBarContainer(UIViewController *controller) {
            [controller isKindOfClass:UITabBarController.class];
 }
 
+// 只保留实际显示的系统栏的物理方向，隐藏栏不能抵消其自定义兄弟视图的镜像。
+static BOOL AWERTLShowsSystemBar(UIViewController *controller) {
+    if ([controller isKindOfClass:UINavigationController.class]) {
+        UINavigationController *navigation = (UINavigationController *)controller;
+        return !navigation.navigationBarHidden && !navigation.navigationBar.hidden;
+    }
+    if ([controller isKindOfClass:UITabBarController.class]) {
+        UITabBarController *tabs = (UITabBarController *)controller;
+        // 新系统可通过控制器 API 隐藏栏，栏本身的 hidden 不一定同步。
+        if (@available(iOS 18.0, *)) {
+            if (tabs.isTabBarHidden) {
+                return NO;
+            }
+        }
+        return !tabs.tabBar.hidden;
+    }
+    return NO;
+}
+
 // 栏容器的物理方向不传给内容页。跳过连续的自动/继承容器，保留显式方向。
 static AWERTLViewType AWERTLBarContentType(UIViewController *container) {
     UIView *source = nil;
-    while (AWERTLIsBarContainer(container)) {
+    while (AWERTLShowsSystemBar(container)) {
         UIView *view = container.viewIfLoaded;
         AWERTLViewType type = view.awertl_viewType;
         if (type != AWERTLViewTypeAuto && type != AWERTLViewTypeInherit) {
@@ -45,7 +64,7 @@ static BOOL AWERTLIsOwnedBar(UIView *view) {
             return ((UINavigationController *)owner).navigationBar == view;
         }
         if ([owner isKindOfClass:UITabBarController.class]) {
-            return ((UITabBarController *)owner).tabBar == view;
+            return ((UITabBarController *)owner).tabBar == view && AWERTLShowsSystemBar(owner);
         }
         if ([owner isKindOfClass:UIViewController.class]) {
             return NO;
@@ -99,6 +118,16 @@ static BOOL AWERTLIsOwnedBar(UIView *view) {
 - (void)awertl_viewWillLayoutSubviews {
     [self awertl_viewWillLayoutSubviews];
     if (AWERTLManager.sharedInstance.enableRTL) {
+        // 栏可在视图挂载后隐藏；布局时只在容器方向变化时刷新整棵子树。
+        UIView *view = self.viewIfLoaded;
+        if (AWERTLIsBarContainer(self) && view.window.awertl_horizontalInsetDelta) {
+            AWERTLViewType previous = view.awertl_calculatedViewType;
+            [view awertl_updateCalculatedViewType];
+            if (previous != view.awertl_calculatedViewType) {
+                [view awertl_renewLayerTransformForceRecursively:YES];
+                return;
+            }
+        }
         [self awertl_updatePageSafeArea];
     }
 }
@@ -247,7 +276,12 @@ static BOOL AWERTLIsOwnedBar(UIView *view) {
     NSNumber *owned = objc_getAssociatedObject(self, _cmd);
     BOOL native = !rtl && AWERTLManager.sharedInstance.enableRTL &&
                   self.awertl_calculatedViewType == AWERTLViewTypeNormalWithAllDescendants;
-    if (!rtl && !native && !owned) {
+    // iOS 15/16 无窗口 trait 覆盖；逐视图处理未指定的语义，保留接入方显式方向。
+    BOOL legacyLTR = AWERTLManager.sharedInstance.targetLayoutDirection == AWERTLLayoutDirectionLeftToRight;
+    if (@available(iOS 17.0, *)) {
+        legacyLTR = NO;
+    }
+    if (!rtl && !native && !legacyLTR && !owned) {
         return NO;
     }
     UISemanticContentAttribute current = self.semanticContentAttribute;
@@ -261,7 +295,9 @@ static BOOL AWERTLIsOwnedBar(UIView *view) {
     UISemanticContentAttribute target = UISemanticContentAttributeUnspecified;
     /// 布局方向须逐视图管理，仅在 UIWindow 强制 LTR 不能保证所有后代的方向一致。
     /// 原生子树按 RTL 布局，内部显式 LTR 分支可继续向下传递；镜像容器则先按 LTR 排版。
-    if (native) {
+    if (legacyLTR) {
+        target = UISemanticContentAttributeForceLeftToRight;
+    } else if (native) {
         BOOL insideNative =
             self.superview.awertl_calculatedViewType == AWERTLViewTypeNormalWithAllDescendants;
         target = insideNative && self.superview.effectiveUserInterfaceLayoutDirection ==
@@ -368,9 +404,9 @@ static BOOL AWERTLIsOwnedBar(UIView *view) {
         window.awertl_calculatedViewType == AWERTLViewTypeFlip) {
         UIViewController *vc = (id)self.nextResponder;
         if ([vc isKindOfClass:UIViewController.class] && vc.viewIfLoaded == self) {
-            rtlType = AWERTLIsBarContainer(vc) ? AWERTLViewTypeNormal
+            rtlType = AWERTLShowsSystemBar(vc) ? AWERTLViewTypeNormal
                                                : AWERTLBarContentType(vc.parentViewController);
-        } else if (automatic && AWERTLIsOwnedBar(self)) {
+        } else if (automatic && !self.hidden && AWERTLIsOwnedBar(self)) {
             // 容器保持物理方向后，栏按系统原生 RTL 布局，标题和按钮的顺序才与其他设备一致。
             rtlType = AWERTLViewTypeNormalWithAllDescendants;
         }

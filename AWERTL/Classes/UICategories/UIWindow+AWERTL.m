@@ -63,8 +63,49 @@
 - (void)awertl_registerWindow
 {
     [[AWERTLManager sharedInstance] registerUIElement:self];
+    // 窗口创建或首次显示时可能晚于语言设置，直接读取已保存的目标方向。
+    [self awertl_updateWindowLayoutDirection];
     BOOL changed = [self awertl_updateHorizontalInsetDelta];
     [self awertl_renewLayerTransformForceRecursively:changed];
+}
+
+- (void)awertl_updateWindowLayoutDirection
+{
+    if (@available(iOS 17.0, *)) {
+        if ([self awertl_automaticViewType] != AWERTLViewTypeFlip) {
+            return;
+        }
+        id<UITraitOverrides> traits = self.traitOverrides;
+        BOOL hasOverride = [traits containsTrait:UITraitLayoutDirection.class];
+        NSArray *saved = objc_getAssociatedObject(self, _cmd);
+        if (saved && (!hasOverride || traits.layoutDirection != [saved.lastObject integerValue])) {
+            // UIKit 或接入方已替换覆盖，恢复系统模式时不回写过期值。
+            saved = nil;
+            objc_setAssociatedObject(self, _cmd, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        AWERTLLayoutDirection direction = AWERTLManager.sharedInstance.targetLayoutDirection;
+        if (direction == AWERTLLayoutDirectionSystem) {
+            if (saved) {
+                id original = saved.firstObject;
+                objc_setAssociatedObject(self, _cmd, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if (original == NSNull.null) {
+                    [traits removeTrait:UITraitLayoutDirection.class];
+                } else {
+                    traits.layoutDirection = [original integerValue];
+                }
+            }
+            return;
+        }
+        UITraitEnvironmentLayoutDirection target = direction == AWERTLLayoutDirectionRightToLeft
+            ? UITraitEnvironmentLayoutDirectionRightToLeft : UITraitEnvironmentLayoutDirectionLeftToRight;
+        if (hasOverride && traits.layoutDirection == target) {
+            return;
+        }
+        // 只覆盖窗口，保留 scene 与其余 trait；退出显式模式时归还窗口原来的覆盖。
+        id original = saved.firstObject ?: (hasOverride ? @(traits.layoutDirection) : NSNull.null);
+        objc_setAssociatedObject(self, _cmd, @[original, @(target)], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        traits.layoutDirection = target;
+    }
 }
 
 - (AWERTLViewType)awertl_automaticViewType
