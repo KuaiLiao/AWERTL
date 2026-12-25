@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'AWERTL'
-  s.version          = '1.2.0'
+  s.version          = '1.3.0'
   s.summary          = 'AWERTL is an iOS library to adapt RTL(right-to-left) UI automatically'
 
   s.description      = <<-DESC
