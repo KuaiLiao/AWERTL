@@ -6,7 +6,7 @@
 ///
 
 #import "AWERTLManager.h"
-#import "UIView+AWERTL.h"
+#import "AWERTLInternal.h"
 #import "NSObject+AWERTLReloadBlock.h"
 #import "AWERTLDefinitions.h"
 
@@ -88,6 +88,17 @@
 
 - (void)setEnableRTL:(BOOL)enableRTL
 {
+    // 旧入口只控制镜像，显式方向由新入口单独接管。
+    [self awertl_requestDirection:AWERTLLayoutDirectionSystem mirror:enableRTL];
+}
+
+- (void)setTargetLayoutDirection:(AWERTLLayoutDirection)direction
+{
+    [self awertl_requestDirection:direction mirror:direction == AWERTLLayoutDirectionRightToLeft];
+}
+
+- (void)awertl_requestDirection:(AWERTLLayoutDirection)direction mirror:(BOOL)enableRTL
+{
     /// 序号先于同值判断递增：主线程重复写入也能取消更早排队的后台请求。
     NSUInteger request;
     @synchronized (self) {
@@ -96,24 +107,34 @@
     if (![NSThread isMainThread]) {
         dispatch_async(dispatch_get_main_queue(), ^{
             @synchronized (self) {
-                if (request != self->_directionRequest) return;
+                if (request != self->_directionRequest) {
+                    return;
+                }
             }
-            [self awertl_applyDirection:enableRTL];
+            [self awertl_applyDirection:direction mirror:enableRTL];
         });
         return;
     }
-    [self awertl_applyDirection:enableRTL];
+    [self awertl_applyDirection:direction mirror:enableRTL];
 }
 
-- (void)awertl_applyDirection:(BOOL)enableRTL
+- (void)awertl_applyDirection:(AWERTLLayoutDirection)direction mirror:(BOOL)enableRTL
 {
-    if (enableRTL == _enableRTL) {
+    BOOL updatesLayout = direction != _targetLayoutDirection;
+    if (enableRTL == _enableRTL && !updatesLayout) {
         return;
     }
     _enableRTL = enableRTL;
+    _targetLayoutDirection = direction;
     /// 回调可能注册新对象，先取快照；先 reload，再按根去重递归刷新，使用回调更新后的视图树。
     NSArray *elements = [self registeredElementsSnapshot];
     NSHashTable<UIView *> *rootViews = [NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
+    for (id object in elements) {
+        // 先提交现有窗口的目标 trait，reload 中新建的窗口也会读取同一个目标方向。
+        if (updatesLayout && [object isKindOfClass:UIWindow.class]) {
+            [object awertl_updateWindowLayoutDirection];
+        }
+    }
     for (id object in elements) {
         [object awertl_performReload];
         if (![object isKindOfClass:[UIView class]]) {
@@ -124,6 +145,14 @@
     
     for (UIView *obj in rootViews) {
         [obj awertl_renewLayerTransformForceRecursively:YES];
+        if (updatesLayout && [obj isKindOfClass:UIWindow.class]) {
+            // 镜像和语义就绪后更新约束，避免布局过程先用旧方向排版。
+            if (@available(iOS 17.0, *)) {
+                [obj updateTraitsIfNeeded];
+            }
+            [obj setNeedsLayout];
+            [obj layoutIfNeeded];
+        }
     }
 }
 

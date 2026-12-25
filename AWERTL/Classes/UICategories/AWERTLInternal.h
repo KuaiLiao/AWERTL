@@ -2,6 +2,13 @@
 #import "AWERTLManager.h"
 #import "AWERTLWhiteListManager.h"
 
+@interface UIWindow (AWERTLInternal)
+/// 物理右侧与左侧安全区之差，不包括业务额外边距。
+@property (nonatomic, readonly) CGFloat awertl_horizontalInsetDelta;
+/// 将应用目标方向应用到窗口；恢复系统模式时归还原有覆盖。
+- (void)awertl_updateWindowLayoutDirection;
+@end
+
 @interface UILabel (AWERTLInternal)
 /// 返回第三方显示适配器处理前的文本对齐方式。
 ///
@@ -67,4 +74,20 @@ static inline NSTextAlignment AWERTLTextAlignment(NSTextAlignment alignment, BOO
         case NSTextAlignmentRight: return NSTextAlignmentLeft;
         default: return alignment;
     }
+}
+
+/// 阿语启动后，部分 UIKit 文本控件的 Natural 仍使用进程方向；只在显式 LTR 时补偿。
+static inline BOOL AWERTLNeedsNaturalLTR(UIView *view) {
+    UISemanticContentAttribute semantic = view.semanticContentAttribute;
+    return AWERTLManager.sharedInstance.targetLayoutDirection == AWERTLLayoutDirectionLeftToRight &&
+           (semantic == UISemanticContentAttributeUnspecified || semantic == UISemanticContentAttributeForceLeftToRight) &&
+           UIApplication.sharedApplication.userInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+}
+
+/// 仅更改显示值，保留业务传入的 Natural，以便下次切换时恢复。
+static inline NSTextAlignment AWERTLTextAlignmentForView(UIView *view, NSTextAlignment alignment, BOOL rtl) {
+    if (alignment == NSTextAlignmentNatural && AWERTLNeedsNaturalLTR(view)) {
+        return NSTextAlignmentLeft;
+    }
+    return AWERTLTextAlignment(alignment, rtl);
 }

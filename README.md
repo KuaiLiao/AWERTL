@@ -1,15 +1,48 @@
 ## 接入指南
 
-`pod 'AWERTL'`，最低支持 iOS 15。支持 `initWithFrame:` 和 `initWithWindowScene:` 创建的窗口。
+`pod 'AWERTL'`，最低支持 iOS 15。支持 `initWithFrame:` 和 `initWithWindowScene:` 创建的窗口。本地联调可使用 `pod 'AWERTL', :path => '/path/to/AWERTL'`，其中路径指向包含 `AWERTL.podspec` 的仓库目录。
 
 ```objc
 // 在设置图片前配置需要跟随界面镜像的图片，如返回箭头。
 [AWERTLManager sharedInstance].flipImageNames = @[@"directional_image_name1", @"directional_image_name2"/*, ...*/];
-// 在 RTL 环境下，启动 AWERTL
-[AWERTLManager sharedInstance].enableRTL = YES;
+// 业务完成语言选择后，只需传入该语言的目标方向；LTR 语言请使用 LeftToRight。
+[AWERTLManager sharedInstance].targetLayoutDirection = AWERTLLayoutDirectionRightToLeft;
 ```
 
-请在主线程配置 UI、图片策略和视图规则。`enableRTL` 只控制镜像和组件适配，不切换应用语言。`+load` 已自动安装适配，业务无需逐个调用 `awertl_load`。
+请在主线程配置 UI、图片策略和视图规则。`+load` 已自动安装适配，业务无需逐个调用 `awertl_load`。下述目标方向接口为当前分支新增能力，尚未发布；使用已发布的 Pod 前请确认对应版本包含该接口。
+
+### 启动和应用内语言切换
+
+业务负责语言选择、保存和文案刷新，AWERTL 负责目标方向、镜像和组件适配。AWERTL 不修改 `AppleLanguages`，也不保存目标方向；每次启动时，应在创建业务窗口和页面前，根据已保存的语言设置目标方向。运行中切换语言时使用同一个入口，无需为方向更新重建窗口或根控制器；文案是否需要重建页面由业务决定。
+
+```objc
+// 在业务的语言切换入口调用；isRTL 来自当前选择的应用语言。
+- (void)applyLayoutDirectionForRTLLanguage:(BOOL)isRTL
+{
+    // 同时处理已有窗口和后续新建窗口，页面不再单独设置方向 trait。
+    [AWERTLManager sharedInstance].targetLayoutDirection = isRTL
+        ? AWERTLLayoutDirectionRightToLeft
+        : AWERTLLayoutDirectionLeftToRight;
+}
+```
+
+| 目标值 | 镜像 | 原生布局方向 |
+| --- | --- | --- |
+| `AWERTLLayoutDirectionRightToLeft` | 开启 | 显式使用 RTL，普通镜像容器内部仍按 LTR 排版后反射 |
+| `AWERTLLayoutDirectionLeftToRight` | 关闭 | 显式使用 LTR，适用于从阿语切回中文、英文等语言 |
+| `AWERTLLayoutDirectionSystem` | 关闭 | 撤销框架的显式方向设置，恢复原有设置 |
+
+`System` 是默认模式，不会根据系统语言自动开启镜像。若应用支持“跟随系统语言”，业务应先解析当前实际语言，再传入 `RightToLeft` 或 `LeftToRight`；若只想退出显式方向管理，则设置 `System`。
+
+iOS 17 及以上通过窗口的 `traitOverrides.layoutDirection` 管理原生方向，不修改 scene 或全局 `UIAppearance`。框架保存原有窗口覆盖，退出显式模式时恢复；原本没有覆盖时移除框架添加的值。接入方写入了不同的覆盖值后，框架不会在恢复时回写过期值；同值写入无法识别为接入方接管。策略应用于已注册的业务窗口以及稍后创建或显示的窗口，系统键盘、状态栏和文本效果窗口沿用原有排除策略。管理器是进程级单例，不提供不同业务窗口各自独立的语言方向。
+
+iOS 15/16 没有窗口 trait 覆盖 API，显式 LTR 通过逐视图语义适配实现，并保留业务显式语义。本次运行验证使用 iPhone Duo／iOS 27.3 模拟器，iOS 15/16 的回退路径尚未进行运行验证。
+
+### 从 `enableRTL` 迁移
+
+原有 `enableRTL` 继续只控制镜像和组件适配，不负责把原生窗口方向切换为所选语言的方向。直接写入它会退出显式方向模式，恢复框架接管前的窗口方向设置；此时 `targetLayoutDirection` 为 `System`，但镜像由本次写入的 `enableRTL` 决定。
+
+应用内语言切换应将 `enableRTL = isRTL` 替换为上面的目标方向赋值，并移除仅用于同步方向的业务窗口／scene trait、全局语义和全局文本对齐补丁。业务特殊组件的显式语义和视图策略仍可保留。一次切换只设置目标方向，不要随后再写入 `enableRTL`，否则会退出刚设置的显式模式。仅需要镜像开关的旧接入方式可以继续使用 `enableRTL`。
 
 ## 扩展功能
 
@@ -42,13 +75,38 @@ UIImage *originalImage = imageView.awerl_origin_image;
 
 `UIImageView` 分别记录赋值时普通图片和高亮图片的名称。修改共享图片的 `awertl_imageName` 后，重新赋值才会使用新名称。RTL 开启期间，在主线程替换 `flipImageNames` 或 `delegate` 会刷新现有图片的镜像，不触发业务 reload 回调。名单按赋值时的内容复制。代理内部规则改变或弱引用代理自动释放后，可对根视图调用 `awertl_renewLayerTransformForceRecursively:YES` 立即重新判断。
 
-在主线程设置 `enableRTL` 会同步刷新；后台写入会异步转到主线程，执行前已有更新的写入时会跳过旧请求。通过 `awertl_addReloadBlockForKey:andExecuteIt:` 注册的对象使用弱引用并去重，包括离屏视图和普通 `NSObject`。对象本身持有回调，请避免在块内强引用它；用 `awertl_removeReloadBlockForKey:` 移除指定回调。
+在主线程设置 `targetLayoutDirection` 或 `enableRTL` 会同步刷新；后台写入会异步转到主线程，两个入口共用请求顺序，执行前已有更新的写入时会跳过旧请求。通过 `awertl_addReloadBlockForKey:andExecuteIt:` 注册的对象使用弱引用并去重，包括离屏视图和普通 `NSObject`。对象本身持有回调，请避免在块内强引用它；用 `awertl_removeReloadBlockForKey:` 移除指定回调。
 
-开启时，框架为未指定语义的镜像视图、窗口、导航容器和集合视图设置 LTR 语义，由图层负责镜像。文本控件使用 RTL 语义。关闭后撤销框架设置，不改写全局 `UIAppearance`。文本对齐仅交换 Left 和 Right，`UITextView` 的左右边距从原始值计算。`TTTAttributedLabel` 在 RTL 下会将 Natural 显示为 Right。业务层应保存并传入原始对齐值，避免将显示值读出后直接重新赋值。
+开启镜像时，框架为未指定语义的镜像视图、窗口、导航容器和集合视图设置 LTR 语义，由图层负责镜像。文本控件使用 RTL 语义。关闭镜像后撤销镜像适配接管的设置；显式 LTR 模式所需的方向设置在退出该模式时恢复，不改写全局 `UIAppearance`。镜像文本对齐时交换 Left 和 Right，`UITextView` 的左右边距从原始值计算。`TTTAttributedLabel` 在 RTL 下会将 Natural 显示为 Right。
+
+进程以阿语启动后，UIKit 的 Natural 文本对齐可能仍沿用进程方向。显式目标为 LTR 时，框架为未指定语义或显式 LTR 的 `UILabel`、`UITextField`、`UITextView` 将 Natural 的显示值补偿为 Left，包括后续挂载的默认控件；离开显式 LTR 时使用保存的原始值恢复。Center 等显式对齐值保留原有规则。业务层应保存并传入原始对齐值，避免将显示值读出后直接重新赋值。
+
+### 左右不对称的安全区
+
+在 iPhone Duo 等左右安全区不对称的窗口中，默认策略保留**实际显示系统导航栏／标签栏**的容器的物理方向，镜像全宽内容页。隐藏系统栏的容器继承外层镜像方向，自定义底栏、竖栏等兄弟视图不会因容器的反向抵消而失去镜像。运行中隐藏或重新显示系统栏时，框架在布局阶段更新相关子树。页面使用 `view.safeAreaLayoutGuide` 或 `view.safeAreaInsets` 布局即可，不需要手动交换左右边距。直接按窗口宽度定位的控件仍需自行避开系统区域。
+
+窗口镜像时，连续嵌套且显示系统栏的导航和标签栏容器设为 `Auto` 或 `Inherit` 都保持物理方向。内容页继承的是这些容器外的布局方向，而不是为固定系统栏所做的反向抵消。例如显示两种系统栏的 `Tab → Navigation → Page` 中，默认只有页面镜像；将 Tab 的根视图显式设为 `Normal` 后，继承方向的页面也会立即恢复正向。隐藏栏的容器按继承策略处理，业务显式视图策略仍优先。
+
+本次修复纠正了 Duo 适配中按“容器类型”而非“系统栏是否显示”固定物理方向的问题，避免隐藏原生栏后把自定义 UI 的镜像一并抵消。页面不需要为此额外强制设置 `Flip`。
+
+补偿以控制器的 `additionalSafeAreaInsets` 实现，只作用于占满窗口宽度的控制器，并按它与父控制器的方向差计算：内容页相对导航或标签栏容器补偿一次，嵌在已镜像容器里的导航容器反向抵消，同向的子控制器不重复补偿。非全宽的页面（如 sheet、popover、分栏中的窄栏）不换算，沿用 UIKit 的原生安全区。
+
+限制：
+
+- 显示系统栏的导航和标签栏容器在左右不对称的窗口里保持物理方向，其中的 `UINavigationBar` 和 `UITabBar` 改用系统原生 RTL 布局，标题、按钮顺序与系统阿拉伯语环境一致，返回按钮等仍留在系统竖栏一侧。该策略目前不区分容器是否占满窗口，嵌在 sheet 或 popover 内且显示系统栏的导航容器同样适用，其 push/pop 动画和返回手势方向也随之保持物理方向。
+- 补偿量取自窗口左右安全区之差，容器自身贡献的额外左右边距不计入。
+
+镜像期间，控制器的 `additionalSafeAreaInsets` 读值包含框架的水平补偿，因为 UIKit 自身也会读取该属性。
+
+- 读取后只修改垂直边（`top`、`bottom`）再写回是安全的。
+- 写入的某条水平边与当前读值相同时，视为未修改，框架保留补偿。
+- 要设置新的水平边距，请直接写入业务原值。不要在读值上累加（`+=`），否则补偿会被重复叠加。业务原值恰好等于当前补偿后读值时，该边也会被当作未修改。
+
+关闭镜像、页面不再占满窗口宽度或左右安全区恢复对称时，框架会移除补偿。
 
 ### 原生 Auto Layout、Masonry 和 SnapKit
 
-普通镜像容器内可以使用 `left/right` 或 `leading/trailing`。例如，距容器 `leading` 16pt 的元素按 LTR 布局在左侧，镜像后显示在右侧。切换 `enableRTL` 无需重建约束。AWERTL 不改写布局约束，Masonry 和 SnapKit 仅是示例工程的测试依赖。
+普通镜像容器内可以使用 `left/right` 或 `leading/trailing`。新代码表示阅读顺序时优先使用 `leading/trailing`，物理轴含义仍使用 `left/right`。例如，距容器 `leading` 16pt 的元素按 LTR 布局在左侧，镜像后显示在右侧。切换 `targetLayoutDirection` 或 `enableRTL` 无需重建约束。AWERTL 不改写布局约束，Masonry 和 SnapKit 仅是示例工程的测试依赖。
 
 历史代码在不同约束之间混用物理边与方向边、控件之间互相引用时，可以继续使用：
 
@@ -78,8 +136,8 @@ UIImage *originalImage = imageView.awerl_origin_image;
 需要由 UIKit 自行处理 RTL 的区域，将容器设为 `AWERTLViewTypeNormalWithAllDescendants`。此时内部 `leading/trailing` 和 SnapKit `directionalEdges` 随布局方向变化，`left/right` 和 `edges` 仍表示物理边。框架逐层设置未指定的语义；业务显式设置的方向优先。在镜像容器上直接强制 RTL 可能导致二次翻转。
 
 ```objc
-// 普通旧页面保留默认策略，不要为了开启 RTL 而设为原生子树。
-[AWERTLManager sharedInstance].enableRTL = YES;
+// 普通旧页面保留默认策略，目标方向由框架统一处理。
+[AWERTLManager sharedInstance].targetLayoutDirection = AWERTLLayoutDirectionRightToLeft;
 
 // 仅将已经自行适配 RTL 的组件交给原生方向布局。
 nativeContainer.awertl_viewType = AWERTLViewTypeNormalWithAllDescendants;
@@ -103,13 +161,30 @@ nativeContainer.awertl_viewType = AWERTLViewTypeNormalWithAllDescendants;
 
 **Masonry 迁移**  已移除全局 Hook。请删除旧的 `Masonry+AWERTL.h` 导入和手动调用 `[AWERTLMasonryAdaption awertl_load]`。关闭 AWERTL 或进入原生 RTL 子树时，`leading/trailing` 及对应的 Margin 属性现在遵循 UIKit 的布局方向。若旧代码依赖固定的物理边，请显式使用 `left/right` 或 `leftMargin/rightMargin`。
 
-`awertl_renewLayerTransformForceRecursively:YES` 会重新计算整棵子树的策略、变换和文本方向，不执行 reload block，也不重建约束。用于类规则修改、代理内部状态变化或业务显式语义修改后的刷新。普通方向切换只需设置 `enableRTL`。
+`awertl_renewLayerTransformForceRecursively:YES` 会重新计算整棵子树的策略、变换和文本方向，不执行 reload block，也不重建约束。用于类规则修改、代理内部状态变化或业务显式语义修改后的刷新。应用语言方向切换只需设置 `targetLayoutDirection`；旧接入仅切换镜像时仍可设置 `enableRTL`。
 
 ### 回归测试
 
 在 `Example` 下执行 `pod install` 后，运行共享 Scheme `AWERTL-Example`。示例测试使用真实 Masonry 1.1.0 和 SnapKit 5.7.1；在已安装的 iOS 模拟器上分别使用 `-testLanguage en -testRegion US` 和 `-testLanguage ar -testRegion SA` 运行全量测试。
 
 测试覆盖物理边与方向边在不同约束中的混用、兄弟控件及嵌套跨层级引用、文本/图片内容反射抵消、Masonry/SnapKit 约束更新和重建、原生子树边界以及多次方向切换后的恢复。同时验证 UIKit 和 Masonry 会拒绝同一约束两端的物理/方向属性混用。显示位置通过坐标转换核对，不能只凭原始 `frame` 判断镜像效果。
+
+目标方向与 Duo 的回归还覆盖：原生 RTL 基线下 RTL/LTR 往返、原有窗口 trait 恢复、新建窗口继承目标方向、旧 `enableRTL` 入口退出显式模式、不对称安全区下隐藏系统栏与继承页面的镜像，以及挂载后动态隐藏／显示系统导航栏。
+
+从仓库根目录运行以下命令，将 `<SIMULATOR_UDID>` 替换为本机已安装的模拟器 ID：
+
+```sh
+# 全量回归；阿语启动专项在非 RTL 进程中会按条件跳过。
+xcodebuild -workspace Example/AWERTL.xcworkspace -scheme AWERTL-Example \
+  -destination 'platform=iOS Simulator,id=<SIMULATOR_UDID>' \
+  -parallel-testing-enabled NO -testLanguage en -testRegion US test
+
+# 阿语启动专项：验证显式 LTR 的 Natural 补偿以及显式对齐值保留。
+xcodebuild -workspace Example/AWERTL.xcworkspace -scheme AWERTL-Example \
+  -destination 'platform=iOS Simulator,id=<SIMULATOR_UDID>' \
+  -parallel-testing-enabled NO -testLanguage ar -testRegion SA \
+  -only-testing:AWERTL_Tests/AWERTLDuoComparison/testTargetLTRRestoresNaturalAlignmentWithoutChangingExplicitAlignment test
+```
 
 ## 什么是 RTL
 

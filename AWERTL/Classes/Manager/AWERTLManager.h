@@ -11,6 +11,13 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// 应用内语言对应的布局方向。System 交还给 UIKit。
+typedef NS_ENUM(NSInteger, AWERTLLayoutDirection) {
+    AWERTLLayoutDirectionSystem = 0,
+    AWERTLLayoutDirectionLeftToRight,
+    AWERTLLayoutDirectionRightToLeft,
+};
+
 @protocol AWERTLManagerDelegate <NSObject>
 
 @required
@@ -38,7 +45,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// 主线程写入同步执行 reload 和视图树更新；后台写入排到主线程，尚未执行的旧请求可被新请求取代。
 /// 关闭时撤销框架接管的变换和语义。业务显式语义建议在开启前设置；
 /// 接管后仅能识别与框架记录值不同的覆盖，同值写入仍视作框架拥有的值。
+/// 直接写入此开关会退出显式方向模式，保留原先只控制镜像的行为。
 @property (nonatomic, assign) BOOL enableRTL;
+
+/// 应用内切换语言时设置目标方向。RTL 同时开启镜像，LTR 关闭镜像并覆盖窗口方向；
+/// System 关闭镜像并恢复窗口原有设置。与 enableRTL 共用主线程刷新顺序。
+@property (nonatomic, assign) AWERTLLayoutDirection targetLayoutDirection;
 
 /// 没有可用代理时使用的图片名称名单。
 ///
