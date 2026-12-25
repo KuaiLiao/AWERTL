@@ -22,11 +22,77 @@
 @implementation UIView (AWERTL)
 
 #pragma mark - Swizzle
+/// 读取未经镜像改写的安全区。计算期间关闭改写，避免子视图继承到已对调的父级数值。
+static BOOL AWERTLReadingOriginalSafeArea = NO;
+
+static BOOL AWERTLViewIsFlippedRelativeToScreen(UIView *view)
+{
+    CGFloat scale = 1;
+    CALayer *layer = view.layer;
+    while (layer) {
+        // transform getter 会还原业务矩阵，屏幕方向只看 AWERTL 写入的基础反射。
+        scale *= layer.awertl_basicTransform.a < 0 ? -1.0 : 1.0;
+        layer = layer.superlayer;
+    }
+    return scale < 0;
+}
+
+static UIEdgeInsets AWERTLOriginalSafeAreaInsets(UIView *view)
+{
+    BOOL previous = AWERTLReadingOriginalSafeArea;
+    AWERTLReadingOriginalSafeArea = YES;
+    UIEdgeInsets insets = view.safeAreaInsets;
+    AWERTLReadingOriginalSafeArea = previous;
+    return insets;
+}
+
+/// 窗口安全区按物理左右计算，图层翻转不会改写它。翻转后的本地左侧对应屏幕右侧，要把左右对调后再交给布局。
+static UIEdgeInsets AWERTLMirroredSafeAreaInsets(UIView *view, UIEdgeInsets original)
+{
+    UIWindow *window = view.window;
+    if (!window || CGRectIsEmpty(view.bounds) || CGRectIsEmpty(window.bounds)) {
+        return original;
+    }
+    UIEdgeInsets windowInsets = AWERTLOriginalSafeAreaInsets(window);
+    CGRect safeRect = UIEdgeInsetsInsetRect(window.bounds, windowInsets);
+    // convertRect 不计入 AWERTL 的图层反射，得到的是未翻转的 bounds 几何。
+    CGRect viewInWindow = [view convertRect:view.bounds toView:window];
+    CGRect visible = CGRectIntersection(viewInWindow, safeRect);
+    UIEdgeInsets mapped = original;
+    if (CGRectIsNull(visible) || CGRectIsEmpty(visible)) {
+        mapped.left = CGRectGetWidth(view.bounds);
+        mapped.right = 0;
+    } else {
+        mapped.left = MAX(0, CGRectGetMinX(visible) - CGRectGetMinX(viewInWindow));
+        mapped.right = MAX(0, CGRectGetMaxX(viewInWindow) - CGRectGetMaxX(visible));
+    }
+    CGFloat physicalLeft = mapped.left;
+    mapped.left = mapped.right;
+    mapped.right = physicalLeft;
+    // 上下没有随水平镜像改变，继续使用视图自己的原始值，保留导航栏和底栏补偿。
+    mapped.top = original.top;
+    mapped.bottom = original.bottom;
+    return mapped;
+}
+
 + (void)awertl_load
 {
     ALPSwizzle(self, didMoveToSuperview, awertl_didMoveToSuperview);
     ALPSwizzle(self, didMoveToWindow, awertl_didMoveToWindow);
     ALPSwizzle(self, snapshotViewAfterScreenUpdates:, alp_snapshotViewAfterScreenUpdates:);
+    ALPSwizzle(self, safeAreaInsets, awertl_safeAreaInsets);
+}
+
+- (UIEdgeInsets)awertl_safeAreaInsets
+{
+    UIEdgeInsets insets = [self awertl_safeAreaInsets];
+    if (AWERTLReadingOriginalSafeArea || !AWERTLManager.sharedInstance.enableRTL) {
+        return insets;
+    }
+    if (!self.window || !AWERTLViewIsFlippedRelativeToScreen(self)) {
+        return insets;
+    }
+    return AWERTLMirroredSafeAreaInsets(self, insets);
 }
 
 - (void)awertl_didMoveToSuperview

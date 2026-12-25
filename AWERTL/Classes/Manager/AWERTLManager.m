@@ -124,6 +124,9 @@
     
     for (UIView *obj in rootViews) {
         [obj awertl_renewLayerTransformForceRecursively:YES];
+        // 安全区左右会随镜像改写，方向切换后必须让窗口重新布局，否则仍沿用旧的 safeAreaLayoutGuide。
+        UIWindow *window = obj.window ?: ([obj isKindOfClass:UIWindow.class] ? (UIWindow *)obj : nil);
+        [window setNeedsLayout];
     }
 }
 

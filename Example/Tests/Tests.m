@@ -335,8 +335,18 @@ static BOOL AWERTLAddToScore(Class cls, NSInteger delta) {
         AWERTLManager.sharedInstance.enableRTL = enabled.boolValue;
         [window layoutIfNeeded];
         XCTAssertTrue(UIEdgeInsetsEqualToEdgeInsets(window.safeAreaInsets, windowInsets));
-        XCTAssertTrue(UIEdgeInsetsEqualToEdgeInsets(container.safeAreaInsets, containerInsets));
+        UIEdgeInsets expected = containerInsets;
+        // 窗口镜像后，左右不对称的安全区要换到翻转坐标系，避免摄像头避让落到另一侧。
+        if (enabled.boolValue && fabs(windowInsets.left - windowInsets.right) > 0.5) {
+            expected.left = containerInsets.right;
+            expected.right = containerInsets.left;
+        }
+        XCTAssertEqualWithAccuracy(container.safeAreaInsets.left, expected.left, 0.5);
+        XCTAssertEqualWithAccuracy(container.safeAreaInsets.right, expected.right, 0.5);
+        XCTAssertEqualWithAccuracy(container.safeAreaInsets.top, containerInsets.top, 0.5);
+        XCTAssertEqualWithAccuracy(container.safeAreaInsets.bottom, containerInsets.bottom, 0.5);
     }
+    AWERTLManager.sharedInstance.enableRTL = NO;
 }
 
 - (void)testImagePolicyMayReadViewTypeWithoutReenteringDelegate {
