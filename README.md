@@ -50,6 +50,8 @@ UIImage *originalImage = imageView.awerl_origin_image;
 
 在 iPhone Duo 等左右安全区不对称的窗口中，默认策略保留导航和标签栏容器的物理方向，镜像全宽内容页。页面使用 `view.safeAreaLayoutGuide` 或 `view.safeAreaInsets` 布局即可，不需要手动交换左右边距。直接按窗口宽度定位的控件仍需自行避开系统区域。
 
+窗口镜像时，连续嵌套的导航和标签栏容器设为 `Auto` 或 `Inherit` 都保持物理方向。内容页继承的是这些容器外的布局方向，而不是为固定系统栏所做的反向抵消。例如 `Tab → Navigation → Page` 中，默认只有页面镜像；将 Tab 的根视图显式设为 `Normal` 后，继承方向的页面也会立即恢复正向。
+
 补偿以控制器的 `additionalSafeAreaInsets` 实现，只作用于占满窗口宽度的控制器，并按它与父控制器的方向差计算：内容页相对导航或标签栏容器补偿一次，嵌在已镜像容器里的导航容器反向抵消，同向的子控制器不重复补偿。非全宽的页面（如 sheet、popover、分栏中的窄栏）不换算，沿用 UIKit 的原生安全区。
 
 限制：
