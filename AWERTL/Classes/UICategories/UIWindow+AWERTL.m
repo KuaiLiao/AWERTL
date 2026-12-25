@@ -9,6 +9,7 @@
 #import "UIView+AWERTL.h"
 #import "AWERTLDefinitions.h"
 #import "AWERTLManager.h"
+#import "AWERTLInternal.h"
 
 @implementation UIWindow (AWERTL)
 
@@ -16,10 +17,33 @@
 {
     ALPSwizzle(self, initWithFrame:, initAWERTLWithFrame:);
     ALPSwizzle(self, initWithWindowScene:, initAWERTLWithWindowScene:);
+    ALPSwizzle(self, safeAreaInsetsDidChange, awertl_windowSafeAreaInsetsDidChange);
     [[NSNotificationCenter defaultCenter] addObserverForName:UIWindowDidBecomeVisibleNotification
                                                      object:nil queue:nil usingBlock:^(NSNotification *note) {
         [(UIWindow *)note.object awertl_registerWindow];
     }];
+}
+
+- (void)awertl_windowSafeAreaInsetsDidChange
+{
+    [self awertl_windowSafeAreaInsetsDidChange];
+    if ([self awertl_updateHorizontalInsetDelta] && AWERTLManager.sharedInstance.enableRTL) {
+        [self awertl_renewLayerTransformForceRecursively:YES];
+    }
+}
+
+- (BOOL)awertl_updateHorizontalInsetDelta
+{
+    UIEdgeInsets insets = self.safeAreaInsets;
+    CGFloat delta = insets.right - insets.left;
+    if (self.awertl_horizontalInsetDelta == delta) return NO;
+    objc_setAssociatedObject(self, @selector(awertl_horizontalInsetDelta), @(delta), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return YES;
+}
+
+- (CGFloat)awertl_horizontalInsetDelta
+{
+    return [objc_getAssociatedObject(self, _cmd) doubleValue];
 }
 
 - (instancetype)initAWERTLWithFrame:(CGRect)frame
@@ -39,7 +63,8 @@
 - (void)awertl_registerWindow
 {
     [[AWERTLManager sharedInstance] registerUIElement:self];
-    [self awertl_renewLayerTransformForceRecursively:NO];
+    BOOL changed = [self awertl_updateHorizontalInsetDelta];
+    [self awertl_renewLayerTransformForceRecursively:changed];
 }
 
 - (AWERTLViewType)awertl_automaticViewType

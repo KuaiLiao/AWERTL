@@ -2,6 +2,11 @@
 #import "AWERTLManager.h"
 #import "AWERTLWhiteListManager.h"
 
+@interface UIWindow (AWERTLInternal)
+/// 物理右侧与左侧安全区之差，不包括业务额外边距。
+@property (nonatomic, readonly) CGFloat awertl_horizontalInsetDelta;
+@end
+
 @interface UILabel (AWERTLInternal)
 /// 返回第三方显示适配器处理前的文本对齐方式。
 ///

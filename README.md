@@ -46,6 +46,23 @@ UIImage *originalImage = imageView.awerl_origin_image;
 
 开启时，框架为未指定语义的镜像视图、窗口、导航容器和集合视图设置 LTR 语义，由图层负责镜像。文本控件使用 RTL 语义。关闭后撤销框架设置，不改写全局 `UIAppearance`。文本对齐仅交换 Left 和 Right，`UITextView` 的左右边距从原始值计算。`TTTAttributedLabel` 在 RTL 下会将 Natural 显示为 Right。业务层应保存并传入原始对齐值，避免将显示值读出后直接重新赋值。
 
+### 左右不对称的安全区
+
+在 iPhone Duo 等左右安全区不对称的窗口中，默认策略保留导航和标签栏容器的物理方向，镜像全宽内容页。页面使用 `view.safeAreaLayoutGuide` 或 `view.safeAreaInsets` 布局即可，不需要手动交换左右边距。直接按窗口宽度定位的控件仍需自行避开系统区域。
+
+补偿以控制器的 `additionalSafeAreaInsets` 实现，只作用于占满窗口宽度的控制器，并按它与父控制器的方向差计算：内容页相对导航或标签栏容器补偿一次，嵌在已镜像容器里的导航容器反向抵消，同向的子控制器不重复补偿。非全宽的页面（如 sheet、popover、分栏中的窄栏）不换算，沿用 UIKit 的原生安全区。
+
+限制：
+- 导航和标签栏容器在左右不对称的窗口里保持物理方向，其中的 `UINavigationBar` 和 `UITabBar` 改用系统原生 RTL 布局，标题、按钮顺序与系统阿拉伯语环境一致，返回按钮等仍留在系统竖栏一侧。该策略目前不区分容器是否占满窗口，嵌在 sheet 或 popover 内的导航容器同样适用，其 push/pop 动画和返回手势方向也随之保持物理方向。
+- 补偿量取自窗口左右安全区之差，容器自身贡献的额外左右边距不计入。
+
+镜像期间，控制器的 `additionalSafeAreaInsets` 读值包含框架的水平补偿，因为 UIKit 自身也会读取该属性。
+- 读取后只修改垂直边（`top`、`bottom`）再写回是安全的。
+- 写入的某条水平边与当前读值相同时，视为未修改，框架保留补偿。
+- 要设置新的水平边距，请直接写入业务原值。不要在读值上累加（`+=`），否则补偿会被重复叠加。业务原值恰好等于当前补偿后读值时，该边也会被当作未修改。
+
+关闭镜像、页面不再占满窗口宽度或左右安全区恢复对称时，框架会移除补偿。
+
 ### 原生 Auto Layout、Masonry 和 SnapKit
 
 普通镜像容器内可以使用 `left/right` 或 `leading/trailing`。例如，距容器 `leading` 16pt 的元素按 LTR 布局在左侧，镜像后显示在右侧。切换 `enableRTL` 无需重建约束。AWERTL 不改写布局约束，Masonry 和 SnapKit 仅是示例工程的测试依赖。

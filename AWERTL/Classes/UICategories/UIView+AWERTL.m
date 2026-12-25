@@ -12,6 +12,79 @@
 #import "AWERTLManager.h"
 #import "AWERTLInternal.h"
 
+static char AWERTLPageInsetDeltaKey;
+
+static BOOL AWERTLIsBarContainer(UIViewController *controller) {
+    return [controller isKindOfClass:UINavigationController.class] || [controller isKindOfClass:UITabBarController.class];
+}
+
+static BOOL AWERTLIsOwnedBar(UIView *view) {
+    if (![view isKindOfClass:UINavigationBar.class] && ![view isKindOfClass:UITabBar.class]) return NO;
+    // 新系统的栏可能包在中间容器里，沿父视图找到所属的控制器。
+    for (UIView *ancestor = view.superview; ancestor; ancestor = ancestor.superview) {
+        UIViewController *owner = (id)ancestor.nextResponder;
+        if ([owner isKindOfClass:UINavigationController.class]) return ((UINavigationController *)owner).navigationBar == view;
+        if ([owner isKindOfClass:UITabBarController.class]) return ((UITabBarController *)owner).tabBar == view;
+        if ([owner isKindOfClass:UIViewController.class]) return NO;
+    }
+    return NO;
+}
+
+@implementation UIViewController (AWERTLSafeArea)
+
+/// 该控制器视图的安全区应处于的方向：镜像为 delta，物理方向为 0。
+/// 非全宽的视图不换算，沿用父控制器的方向。
+- (CGFloat)awertl_targetInsetOrientationWithDelta:(CGFloat)delta window:(UIWindow *)window
+{
+    UIView *view = self.viewIfLoaded;
+    CGFloat inherited = [self.parentViewController awertl_targetInsetOrientationWithDelta:delta window:window];
+    if (!view || view.window != window || CGRectGetWidth(view.bounds) != CGRectGetWidth(window.bounds)) return inherited;
+    AWERTLViewType type = view.awertl_calculatedViewType;
+    return type == AWERTLViewTypeFlip || type == AWERTLViewTypeFlipWithAllDescendants ? delta : 0;
+}
+
+- (void)awertl_updatePageSafeArea
+{
+    UIWindow *window = self.viewIfLoaded.window;
+    CGFloat previous = [objc_getAssociatedObject(self, &AWERTLPageInsetDeltaKey) doubleValue];
+    CGFloat delta = AWERTLManager.sharedInstance.enableRTL ? window.awertl_horizontalInsetDelta : 0;
+    if (!delta && !previous) return;
+
+    // UIKit 把父控制器换算后的安全区继承给子控制器，所以只补偿与父级方向的差值：
+    // 内容页相对导航容器 +delta，导航容器相对已镜像的父容器 -delta，同向的子控制器为 0。
+    if (delta) {
+        delta = [self awertl_targetInsetOrientationWithDelta:delta window:window] -
+            [self.parentViewController awertl_targetInsetOrientationWithDelta:delta window:window];
+    }
+    if (previous == delta) return;
+
+    UIEdgeInsets insets = self.additionalSafeAreaInsets;
+    insets.left += delta - previous;
+    insets.right -= delta - previous;
+    objc_setAssociatedObject(self, &AWERTLPageInsetDeltaKey, delta ? @(delta) : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self awertl_setAdditionalSafeAreaInsets:insets];
+}
+
+- (void)awertl_viewWillLayoutSubviews
+{
+    [self awertl_viewWillLayoutSubviews];
+    if (AWERTLManager.sharedInstance.enableRTL) [self awertl_updatePageSafeArea];
+}
+
+- (void)awertl_setAdditionalSafeAreaInsets:(UIEdgeInsets)insets
+{
+    CGFloat delta = [objc_getAssociatedObject(self, &AWERTLPageInsetDeltaKey) doubleValue];
+    if (delta) {
+        // 读取现值后只修改部分边距时，未变的边已包含补偿。
+        UIEdgeInsets current = self.additionalSafeAreaInsets;
+        if (insets.left != current.left) insets.left += delta;
+        if (insets.right != current.right) insets.right -= delta;
+    }
+    [self awertl_setAdditionalSafeAreaInsets:insets];
+}
+
+@end
+
 @interface UIView ()
 
 @property (nonatomic, assign) AWERTLViewType awertl_lastType;
@@ -27,6 +100,8 @@
     ALPSwizzle(self, didMoveToSuperview, awertl_didMoveToSuperview);
     ALPSwizzle(self, didMoveToWindow, awertl_didMoveToWindow);
     ALPSwizzle(self, snapshotViewAfterScreenUpdates:, alp_snapshotViewAfterScreenUpdates:);
+    ALPSwizzle(UIViewController.class, setAdditionalSafeAreaInsets:, awertl_setAdditionalSafeAreaInsets:);
+    ALPSwizzle(UIViewController.class, viewWillLayoutSubviews, awertl_viewWillLayoutSubviews);
 }
 
 - (void)awertl_didMoveToSuperview
@@ -38,6 +113,10 @@
 - (void)awertl_didMoveToWindow
 {
     [self awertl_didMoveToWindow];
+    if ([self.nextResponder isKindOfClass:UIViewController.class] &&
+        (self.window.awertl_horizontalInsetDelta || objc_getAssociatedObject(self.nextResponder, &AWERTLPageInsetDeltaKey))) {
+        [self awertl_renewLayerTransformForceRecursively:NO];
+    }
     /// 在窗口内由窗口统一刷新；脱离窗口的根视图仍需登记，以便关闭 RTL 时恢复。
     if (!self.window && !self.superview) {
         [[AWERTLManager sharedInstance] registerUIElement:self];
@@ -192,6 +271,10 @@
         self.layer.awertl_basicTransform = CGAffineTransformIdentity;
     }
     
+    UIViewController *controller = (id)self.nextResponder;
+    if ([controller isKindOfClass:UIViewController.class] && controller.viewIfLoaded == self) {
+        [controller awertl_updatePageSafeArea];
+    }
     BOOL adapt = AWERTLShouldAdapt(self);
     BOOL semanticsChanged = [self awertl_updateSemantics:adapt];
     [self awertl_applyTextDirection:adapt];
@@ -211,6 +294,18 @@
     AWERTLViewType rtlType = [self awertl_viewType];
     if (rtlType == AWERTLViewTypeAuto) {
         rtlType = [self awertl_automaticViewType];
+        UIViewController *vc = (id)self.nextResponder;
+        if (rtlType == AWERTLViewTypeInherit && [vc isKindOfClass:UIViewController.class] && vc.viewIfLoaded == self &&
+            self.window.awertl_horizontalInsetDelta && self.window.awertl_calculatedViewType == AWERTLViewTypeFlip) {
+            // 抵消窗口对系统竖栏的反射，在导航或标签栏的内容页重新开始镜像。
+            if (AWERTLIsBarContainer(vc)) rtlType = AWERTLViewTypeNormal;
+            else if (AWERTLIsBarContainer(vc.parentViewController)) rtlType = AWERTLViewTypeFlip;
+        }
+        if (rtlType == AWERTLViewTypeInherit && self.window.awertl_horizontalInsetDelta &&
+            self.window.awertl_calculatedViewType == AWERTLViewTypeFlip && AWERTLIsOwnedBar(self)) {
+            // 容器保持物理方向后，栏按系统原生 RTL 布局，标题和按钮的顺序才与其他设备一致。
+            rtlType = AWERTLViewTypeNormalWithAllDescendants;
+        }
     }
     
     AWERTLViewType superViewCalculatedType = self.superview.awertl_calculatedViewType;
